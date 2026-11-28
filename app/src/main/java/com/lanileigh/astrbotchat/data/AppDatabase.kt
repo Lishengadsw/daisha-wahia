@@ -9,16 +9,18 @@ import androidx.room.RoomDatabase
     entities = [
         ProfileEntity::class,
         PersonaEntity::class,
+        PersonaRegistryEntity::class,
         GroupEntity::class,
         SessionEntity::class,
         MessageEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun profileDao(): ProfileDao
     abstract fun personaDao(): PersonaDao
+    abstract fun registryDao(): PersonaRegistryDao
     abstract fun groupDao(): GroupDao
     abstract fun sessionDao(): SessionDao
     abstract fun messageDao(): MessageDao

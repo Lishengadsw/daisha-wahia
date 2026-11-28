@@ -26,6 +26,7 @@ import com.lanileigh.astrbotchat.api.ChatEvent
 import com.lanileigh.astrbotchat.data.GroupEntity
 import com.lanileigh.astrbotchat.data.MessageEntity
 import com.lanileigh.astrbotchat.data.PersonaEntity
+import com.lanileigh.astrbotchat.data.PersonaRegistryEntity
 import com.lanileigh.astrbotchat.data.ProfileEntity
 import com.lanileigh.astrbotchat.data.SessionEntity
 import com.lanileigh.astrbotchat.repository.ChatRepository
@@ -226,6 +227,7 @@ fun HomeRoute(
     val sessions by repo.observePrivateSessions(profileId).collectAsState(initial = emptyList())
     val groups by repo.observeGroups(profileId).collectAsState(initial = emptyList())
     val personas by repo.observePersonas().collectAsState(initial = emptyList())
+    val registry by repo.observeRegistry().collectAsState(initial = emptyList())
 
     LaunchedEffect(profileId) {
         profile = repo.profile(profileId)
@@ -320,17 +322,19 @@ fun HomeRoute(
         PersonaPickerDialog(
             title = "选择人格开始会话",
             personas = personas,
+            registry = registry,
             multi = false,
             onDismiss = { showNewChat = false },
             onRefresh = { repo.refreshPersonas { } },
-            onConfirm = { picked ->
+            onConfirm = { picked, code ->
                 showNewChat = false
-                val persona = picked.firstOrNull()
-                if (persona != null) {
-                    scope.launch {
-                        val session = repo.newSession(profileId, persona)
-                        onOpenChat(session.id)
+                scope.launch {
+                    val session = if (code != null) {
+                        repo.newSessionFromRegistry(profileId, code)
+                    } else {
+                        picked.firstOrNull()?.let { repo.newSession(profileId, it) }
                     }
+                    session?.let { onOpenChat(it.id) }
                 }
             }
         )
@@ -500,10 +504,14 @@ private fun MePane(
     onSettings: () -> Unit
 ) {
     var refreshing by remember { mutableStateOf(false) }
-    LazyColumn(
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    var showRegistryDialog by remember { mutableStateOf(false) }
+    var editingRegistry by remember { mutableStateOf<PersonaRegistryEntity?>(null) }
+    val registry by repo.observeRegistry().collectAsState(initial = emptyList())
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
         item {
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -535,7 +543,7 @@ private fun MePane(
                     Column {
                         Text("黛莎·瓦希娅", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "v0.4.0 · 静态人格绑定版",
+                            "v0.5.0 · 人格注册表版",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -544,6 +552,59 @@ private fun MePane(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("人格注册表", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "编号与类型固定，显示名和人设可随时改",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = {
+                            editingRegistry = null
+                            showRegistryDialog = true
+                        }) { Text("新增") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (registry.isEmpty()) {
+                        Text(
+                            "还没有注册项。刷新人格后会自动登记 P00，或手动新增。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        registry.forEach { entry ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        editingRegistry = entry
+                                        showRegistryDialog = true
+                                    }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                PersonaAvatar(entry.displayName, 32.dp, rounded = true)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("${entry.code} · ${entry.displayName}")
+                                    Text(
+                                        typeLabel(entry.personaType) + " · " + entry.astrbotPersonaId,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(onClick = { deleteRegistryEntry(repo, entry) }) { Text("删") }
+                            }
+                        }
                     }
                 }
             }
@@ -606,6 +667,15 @@ private fun MePane(
                     TextButton(onClick = onSettings) { Text("打开连接设置") }
                 }
             }
+        }
+        }
+        if (showRegistryDialog) {
+            RegistryDialog(
+                repo = repo,
+                personas = personas,
+                initial = editingRegistry,
+                onDismiss = { showRegistryDialog = false }
+            )
         }
     }
 }
@@ -1251,23 +1321,159 @@ fun CreateGroupRoute(
     }
 }
 
+// ============================ 人格注册表 ============================
+
+private fun typeLabel(type: String) = when (type) {
+    "host" -> "主人格"
+    "sub" -> "副人格"
+    else -> "独立人格"
+}
+
+private fun deleteRegistryEntry(repo: ChatRepository, entry: PersonaRegistryEntity) {
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        repo.deleteRegistry(entry)
+    }
+}
+
+@Composable
+private fun RegistryDialog(
+    repo: ChatRepository,
+    personas: List<PersonaEntity>,
+    initial: PersonaRegistryEntity?,
+    onDismiss: () -> Unit
+) {
+    var code by remember { mutableStateOf(initial?.code ?: "") }
+    var displayName by remember { mutableStateOf(initial?.displayName ?: "") }
+    var astrbotPersonaId by remember {
+        mutableStateOf(initial?.astrbotPersonaId ?: personas.firstOrNull()?.name ?: "")
+    }
+    var personaType by remember { mutableStateOf(initial?.personaType ?: "sub") }
+    var archiveAccess by remember { mutableStateOf(initial?.archiveAccess ?: "none") }
+    var intrusion by remember { mutableStateOf(initial?.intrusionEnabled ?: false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "新增人格注册项" else "编辑 ${initial.code}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = code, onValueChange = { code = it.uppercase() },
+                    label = { Text("编号（P00 / P01 / I01）") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = displayName, onValueChange = { displayName = it },
+                    label = { Text("显示名") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = astrbotPersonaId, onValueChange = { astrbotPersonaId = it },
+                    label = { Text("AstrBot 人格 ID") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("类型", style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("host" to "主人格", "sub" to "副人格", "independent" to "独立人格")
+                        .forEach { (value, label) ->
+                            FilterChip(
+                                selected = personaType == value,
+                                onClick = { personaType = value },
+                                label = { Text(label) }
+                            )
+                        }
+                }
+                Text("档案库权限", style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("none" to "不读写", "write_only" to "只写", "read" to "可读")
+                        .forEach { (value, label) ->
+                            FilterChip(
+                                selected = archiveAccess == value,
+                                onClick = { archiveAccess = value },
+                                label = { Text(label) }
+                            )
+                        }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("允许偶发失控（仅主人格有效）", Modifier.weight(1f))
+                    Switch(checked = intrusion, onCheckedChange = { intrusion = it })
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                when {
+                    code.isBlank() -> error = "编号不能为空"
+                    displayName.isBlank() -> error = "显示名不能为空"
+                    astrbotPersonaId.isBlank() -> error = "请填写 AstrBot 人格 ID"
+                    else -> {
+                        scope.launch {
+                            repo.saveRegistry(
+                                PersonaRegistryEntity(
+                                    code = code.trim(),
+                                    displayName = displayName.trim(),
+                                    personaType = personaType,
+                                    astrbotPersonaId = astrbotPersonaId.trim(),
+                                    archiveAccess = archiveAccess,
+                                    intrusionEnabled = intrusion,
+                                    sortOrder = initial?.sortOrder ?: 0
+                                )
+                            )
+                            onDismiss()
+                        }
+                    }
+                }
+            }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
+}
+
 // ============================ 通用组件 ============================
 
 @Composable
 private fun PersonaPickerDialog(
     title: String,
     personas: List<PersonaEntity>,
+    registry: List<PersonaRegistryEntity>,
     multi: Boolean,
     onDismiss: () -> Unit,
     onRefresh: () -> Unit,
-    onConfirm: (List<String>) -> Unit
+    onConfirm: (List<String>, String?) -> Unit
 ) {
     val picked = remember { mutableStateListOf<String>() }
+    var pickedCode by remember { mutableStateOf<String?>(null) }
+    val groups = listOf("host" to "主人格", "sub" to "副人格", "independent" to "独立人格")
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
+                if (registry.isNotEmpty()) {
+                    groups.forEach { (type, label) ->
+                        val entries = registry.filter { it.personaType == type }
+                        if (entries.isNotEmpty()) {
+                            Text(label, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            entries.forEach { entry ->
+                                FilterChip(
+                                    selected = pickedCode == entry.code,
+                                    onClick = {
+                                        pickedCode = if (pickedCode == entry.code) null else entry.code
+                                        picked.clear()
+                                    },
+                                    label = { Text("${entry.code} · ${entry.displayName}") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                    Text("或直接用服务端人格（未注册）：", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (personas.isEmpty()) {
                     Text(
                         "人格库是空的，先刷新一次。",
@@ -1284,6 +1490,7 @@ private fun PersonaPickerDialog(
                                     FilterChip(
                                         selected = selected,
                                         onClick = {
+                                            pickedCode = null
                                             if (multi) {
                                                 if (selected) picked.remove(name) else picked.add(name)
                                             } else {
@@ -1302,8 +1509,8 @@ private fun PersonaPickerDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { if (picked.isNotEmpty()) onConfirm(picked.toList()) },
-                enabled = picked.isNotEmpty()
+                onClick = { if (pickedCode != null || picked.isNotEmpty()) onConfirm(picked.toList(), pickedCode) },
+                enabled = pickedCode != null || picked.isNotEmpty()
             ) { Text("确定") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }

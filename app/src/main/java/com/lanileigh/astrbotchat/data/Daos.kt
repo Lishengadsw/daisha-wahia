@@ -42,6 +42,24 @@ interface PersonaDao {
 }
 
 @Dao
+interface PersonaRegistryDao {
+    @Query("SELECT * FROM persona_registry ORDER BY sortOrder ASC, code ASC")
+    fun observeAll(): Flow<List<PersonaRegistryEntity>>
+
+    @Query("SELECT * FROM persona_registry WHERE enabled = 1 ORDER BY sortOrder ASC, code ASC")
+    suspend fun enabled(): List<PersonaRegistryEntity>
+
+    @Query("SELECT * FROM persona_registry WHERE code = :code")
+    suspend fun get(code: String): PersonaRegistryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: PersonaRegistryEntity)
+
+    @Delete
+    suspend fun delete(entry: PersonaRegistryEntity)
+}
+
+@Dao
 interface GroupDao {
     @Query("SELECT * FROM chat_groups WHERE profileId = :profileId ORDER BY updatedAt DESC")
     fun observe(profileId: String): Flow<List<GroupEntity>>

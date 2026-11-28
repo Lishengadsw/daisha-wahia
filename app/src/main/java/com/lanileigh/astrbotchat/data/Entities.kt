@@ -32,6 +32,28 @@ data class PersonaEntity(
 )
 
 /**
+ * 人格注册表。一个角色在这里登记稳定编号、类型与绑定参数；
+ * 显示名/人设可以改，但 [code] 不变，因此后续能力可以按编号挂载。
+ */
+@Entity(tableName = "persona_registry", indices = [Index(value = ["code"], unique = true)])
+data class PersonaRegistryEntity(
+    @PrimaryKey val code: String,
+    val displayName: String,
+    val personaType: String = "independent",
+    val astrbotPersonaId: String,
+    val username: String? = null,
+    val astrbotSessionId: String? = null,
+    val archiveAccess: String = "none",
+    val intrusionEnabled: Boolean = false,
+    val colorHex: String? = null,
+    val avatar: String? = null,
+    val groupWhitelist: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val enabled: Boolean = true,
+    val sortOrder: Int = 0
+)
+
+/**
  * 群聊（客户端编排，不是 AstrBot 真群）。
  *
  * AstrBot HTTP API 只能建 FriendMessage 会话，所以这里的“群”是
@@ -63,6 +85,7 @@ data class SessionEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val profileId: String,
     val personaName: String,
+    val registryCode: String? = null,
     val username: String? = null,
     val astrbotSessionId: String? = null,
     val title: String = "新会话",

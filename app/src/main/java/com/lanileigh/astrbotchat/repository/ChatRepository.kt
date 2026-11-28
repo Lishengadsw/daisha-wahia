@@ -8,6 +8,7 @@ import com.lanileigh.astrbotchat.data.AppDatabase
 import com.lanileigh.astrbotchat.data.GroupEntity
 import com.lanileigh.astrbotchat.data.MessageEntity
 import com.lanileigh.astrbotchat.data.PersonaEntity
+import com.lanileigh.astrbotchat.data.PersonaRegistryEntity
 import com.lanileigh.astrbotchat.data.ProfileEntity
 import com.lanileigh.astrbotchat.data.SessionEntity
 import com.lanileigh.astrbotchat.settings.SettingsStore
@@ -42,6 +43,7 @@ class ChatRepository(
 
     fun observeProfiles() = db.profileDao().observeAll()
     fun observePersonas() = db.personaDao().observeAll()
+    fun observeRegistry() = db.registryDao().observeAll()
     fun observePrivateSessions(profileId: String) = db.sessionDao().observePrivate(profileId)
     fun observeGroups(profileId: String) = db.groupDao().observe(profileId)
     fun observeMembers(groupId: String) = db.sessionDao().observeMembers(groupId)
@@ -94,9 +96,9 @@ class ChatRepository(
             CoroutineScope(Dispatchers.IO).launch {
                 result.onSuccess { list ->
                     db.personaDao().clear()
-                    db.personaDao().upsertAll(
-                        list.map { PersonaEntity(id = it.id, name = it.name) }
-                    )
+                    val entities = list.map { PersonaEntity(id = it.id, name = it.name) }
+                    db.personaDao().upsertAll(entities)
+                    ensureHostRegistry(entities)
                     onDone(null)
                 }.onFailure { error ->
                     onDone(error.message ?: "获取人格失败")
@@ -106,6 +108,34 @@ class ChatRepository(
     }
 
     suspend fun personaNames(): List<String> = db.personaDao().all().map { it.name }
+
+    // ---------- 人格注册表 ----------
+
+    suspend fun registryOnce(): List<PersonaRegistryEntity> = db.registryDao().enabled()
+
+    suspend fun registry(code: String): PersonaRegistryEntity? = db.registryDao().get(code)
+
+    suspend fun saveRegistry(entry: PersonaRegistryEntity) = db.registryDao().upsert(entry)
+
+    suspend fun deleteRegistry(entry: PersonaRegistryEntity) = db.registryDao().delete(entry)
+
+    /** 首次刷新人格时，把服务端已存在的黛莎自动登记为主人格 P00。 */
+    private suspend fun ensureHostRegistry(personas: List<PersonaEntity>) {
+        if (db.registryDao().get("P00") != null) return
+        val host = personas.firstOrNull { it.name.contains("黛莎", ignoreCase = true) }
+            ?: personas.firstOrNull() ?: return
+        db.registryDao().upsert(
+            PersonaRegistryEntity(
+                code = "P00",
+                displayName = "黛莎·瓦希娅",
+                personaType = "host",
+                astrbotPersonaId = host.name,
+                archiveAccess = "read",
+                intrusionEnabled = true,
+                sortOrder = 0
+            )
+        )
+    }
 
     /**
      * 把会话的人格写到服务端（幂等，可反复调用）。
@@ -173,6 +203,25 @@ class ChatRepository(
             profileId = profileId,
             personaName = personaName,
             astrbotSessionId = UUID.randomUUID().toString()
+        )
+        db.sessionDao().insert(session)
+        bindPersona(session)
+        return db.sessionDao().get(session.id) ?: session
+    }
+
+    /** 从注册表创建角色：编号、类型、固定身份与会话都来自注册表。 */
+    suspend fun newSessionFromRegistry(profileId: String, code: String): SessionEntity? {
+        val entry = db.registryDao().get(code) ?: return null
+        if (!entry.enabled) return null
+        val base = (profile(profileId)?.username?.replace(Regex("[:!\\s]"), "_") ?: "user")
+            .ifBlank { "user" }
+        val session = SessionEntity(
+            profileId = profileId,
+            personaName = entry.astrbotPersonaId,
+            registryCode = entry.code,
+            username = entry.username ?: "$base-${entry.code.lowercase()}",
+            astrbotSessionId = entry.astrbotSessionId ?: UUID.randomUUID().toString(),
+            title = entry.displayName
         )
         db.sessionDao().insert(session)
         bindPersona(session)
