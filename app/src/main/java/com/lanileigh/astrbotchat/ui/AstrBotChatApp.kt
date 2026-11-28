@@ -11,19 +11,19 @@ import androidx.navigation.compose.rememberNavController
 import com.lanileigh.astrbotchat.repository.ChatRepository
 
 private val AppColors = lightColorScheme(
-    primary = Color(0xFF534AB7),
+    primary = Color(0xFF9C4F63),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE3DFFF),
-    onPrimaryContainer = Color(0xFF1B1145),
-    secondary = Color(0xFF0F6E56),
+    primaryContainer = Color(0xFFF7DDE1),
+    onPrimaryContainer = Color(0xFF3E1520),
+    secondary = Color(0xFF8A6A2F),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCFEDE2),
-    onSecondaryContainer = Color(0xFF06301F),
-    surface = Color(0xFFFDFBFF),
-    surfaceVariant = Color(0xFFF0EEF6),
-    onSurfaceVariant = Color(0xFF46434F),
-    background = Color(0xFFFDFBFF),
-    outlineVariant = Color(0xFFCBC7D4)
+    secondaryContainer = Color(0xFFF3E6C8),
+    onSecondaryContainer = Color(0xFF2E210A),
+    surface = Color(0xFFFFFBFB),
+    surfaceVariant = Color(0xFFF7EFF0),
+    onSurfaceVariant = Color(0xFF5A4C50),
+    background = Color(0xFFFFFBFB),
+    outlineVariant = Color(0xFFE0D2D4)
 )
 
 @Composable

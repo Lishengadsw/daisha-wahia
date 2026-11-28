@@ -105,7 +105,7 @@ fun ProfileRoute(
                         Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PersonaAvatar(profile.displayName, 46.dp, rounded = true)
+                        MascotAvatar(46.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -507,7 +507,7 @@ private fun MePane(
         item {
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PersonaAvatar(profile?.displayName ?: "我", 56.dp, rounded = true)
+                    MascotAvatar(56.dp)
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(
@@ -523,6 +523,27 @@ private fun MePane(
                             Spacer(Modifier.height(4.dp))
                             MiniTag("AstrBot 管理员", Color(0xFF854F0B))
                         }
+                    }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MascotAvatar(64.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text("黛莎·瓦希娅", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "v0.4.0 · 静态人格绑定版",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "多个独立的她，住在同一台设备里。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

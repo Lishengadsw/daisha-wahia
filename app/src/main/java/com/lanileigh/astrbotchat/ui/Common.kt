@@ -2,6 +2,7 @@
 
 package com.lanileigh.astrbotchat.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -15,9 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lanileigh.astrbotchat.R
 import com.lanileigh.astrbotchat.data.SessionEntity
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,6 +54,22 @@ fun bindColor(session: SessionEntity?): Color = when {
     session == null -> Color(0xFF854F0B)
     session.personaBound -> Color(0xFF0F6E56)
     else -> Color(0xFFB3261E)
+}
+
+/** 应用吉祥物「黛莎·瓦希娅」的形象头像。 */
+@Composable
+fun MascotAvatar(
+    size: Dp = 40.dp,
+    rounded: Boolean = true
+) {
+    Image(
+        painter = painterResource(R.drawable.ic_mascot),
+        contentDescription = "黛莎·瓦希娅",
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .size(size)
+            .clip(if (rounded) RoundedCornerShape(size / 3) else CircleShape)
+    )
 }
 
 @Composable
