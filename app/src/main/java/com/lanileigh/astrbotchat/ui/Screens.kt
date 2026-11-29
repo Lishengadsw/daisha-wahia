@@ -543,7 +543,7 @@ private fun MePane(
                     Column {
                         Text("黛莎·瓦希娅", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "v0.7.0 · 随机壁纸开屏版",
+                            "v0.7.1 · 高清壁纸开屏版",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
