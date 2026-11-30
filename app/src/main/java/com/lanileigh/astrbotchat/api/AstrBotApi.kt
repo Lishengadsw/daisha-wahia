@@ -33,11 +33,10 @@ sealed class ChatEvent {
  * AstrBot HTTP API 封装。
  *
  * 事实核对（AstrBot 源码 `astrbot/dashboard/schemas.py` 的 OpenApiChatRequest）：
- * `POST /api/v1/chat` 只接受 username / session_id / conversation_id / message /
- * enable_streaming / locale / config_id / config_name / platform_id / flags，
- * **没有 persona 参数**。服务端还会把会话固定建成
- * `webchat:FriendMessage:webchat!{username}!{session_id}`（is_group=0），
- * 所以人格只能靠 `/切换人格` 这类命令驱动，群聊也只能由客户端编排。
+ * `POST /api/v1/chat` 没有 persona 参数，服务端会把会话固定建成
+ * `webchat:FriendMessage:webchat!{username}!{session_id}`（is_group=0）。
+ * 人格通过 `POST /api/v1/sessions/rules` 的 `session_service_config` 规则静态绑定，
+ * 不需要插件、也不需要发送切换命令；群聊仍由客户端编排。
  */
 object AstrBotApi {
     private val client = OkHttpClient.Builder()
@@ -127,9 +126,8 @@ object AstrBotApi {
     /**
      * 把某个会话永久绑定到一个人格。
      *
-     * 走 `POST /api/v1/sessions/rules` 的 `config_overrides`，覆盖路径为
-     * `agent.config.persona.persona_id`（astrbot 运行时；非 astrbot 运行时为
-     * `agent.config.persona_id`）。这是 AstrBot 自带的会话级配置覆盖机制，
+     * 走 `POST /api/v1/sessions/rules` 的 `session_service_config`，
+     * 规则值直接是 `{"persona_id": "<人格名>"}`。人格名必须与服务端人格库逐字一致。
      * 不需要 `astrbot_plugin_user_policy`，也不需要发任何聊天命令。
      *
      * 需要 API Key 带 `data` 权限，否则返回 403。
@@ -142,11 +140,10 @@ object AstrBotApi {
         callback: (Result<Unit>) -> Unit
     ) {
         val ruleValue = JSONObject()
-            .put("agent.config.persona.persona_id", personaName)
-            .put("agent.config.persona_id", personaName)
+            .put("persona_id", personaName)
         val payload = JSONObject()
             .put("umo", umoOf(username, sessionId))
-            .put("rule_key", "config_overrides")
+            .put("rule_key", "session_service_config")
             .put("rule_value", ruleValue)
 
         val request = Request.Builder()
@@ -291,12 +288,13 @@ object AstrBotApi {
     /**
      * SSE 流式对话。
      *
-     * 注意：这里**不再**携带 persona 字段——服务端不认。
-     * 人格切换由调用方通过发送 `/切换人格` 命令完成。
+     * 人格已在建会话时通过 `sessions/rules` 静态绑定，这里不携带 persona 字段。
+     * `senderNickname` 供服务端识别用户昵称；服务端未支持该字段时会自动忽略。
      */
     fun streamChat(
         settings: SettingsStore,
         username: String,
+        senderNickname: String?,
         sessionId: String?,
         segments: List<JSONObject>,
         onEvent: (ChatEvent) -> Unit
@@ -309,6 +307,9 @@ object AstrBotApi {
             .put("message", messageArray)
             .put("enable_streaming", true)
             .put("locale", "zh-CN")
+        senderNickname?.takeIf { it.isNotBlank() }?.let {
+            payload.put("sender_nickname", it)
+        }
 
         sessionId?.takeIf { it.isNotBlank() }?.let { payload.put("session_id", it) }
 

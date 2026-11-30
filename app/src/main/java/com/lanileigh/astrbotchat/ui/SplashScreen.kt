@@ -1,5 +1,7 @@
 package com.lanileigh.astrbotchat.ui
 
+import android.content.res.Resources
+import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -9,15 +11,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import com.lanileigh.astrbotchat.R
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val splashWallpapers = listOf(
     R.drawable.splash_p00_daisha,
@@ -37,6 +45,12 @@ private val splashWallpapers = listOf(
 @Composable
 fun SplashScreen(onDone: () -> Unit) {
     val wallpaper = remember { splashWallpapers.random() }
+    val context = LocalContext.current
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, wallpaper) {
+        value = withContext(Dispatchers.IO) {
+            decodeSplashBitmap(context.resources, wallpaper)
+        }
+    }
     val alpha = remember { Animatable(0f) }
     val scale = remember { Animatable(1.08f) }
 
@@ -63,17 +77,34 @@ fun SplashScreen(onDone: () -> Unit) {
             .fillMaxSize()
             .background(Color(0xFFF4EFE7))
     ) {
-        Image(
-            painter = painterResource(wallpaper),
-            contentDescription = null,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    this.alpha = alpha.value
-                    scaleX = scale.value
-                    scaleY = scale.value
-                },
-            contentScale = ContentScale.Crop
-        )
+        bitmap?.let { image ->
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        this.alpha = alpha.value
+                        scaleX = scale.value
+                        scaleY = scale.value
+                    },
+                contentScale = ContentScale.Crop
+            )
+        }
     }
+}
+
+/** 按屏幕宽度做 2 的幂采样，避免开屏时解码整张 2048×3072 大图。 */
+private fun decodeSplashBitmap(resources: Resources, resId: Int): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeResource(resources, resId, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    val targetWidth = resources.displayMetrics.widthPixels * 0.9f
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= targetWidth) {
+        sample *= 2
+    }
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeResource(resources, resId, options)?.asImageBitmap()
 }

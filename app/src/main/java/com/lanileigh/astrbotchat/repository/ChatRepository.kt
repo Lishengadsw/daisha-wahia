@@ -23,6 +23,28 @@ import java.util.UUID
 import kotlin.coroutines.resume
 
 private data class StreamResult(val reply: String, val error: String?, val sessionId: String?)
+data class RebindResult(val success: Int, val failed: Int)
+
+private data class RegistrySeed(
+    val code: String,
+    val displayName: String,
+    val personaType: String,
+    val sortOrder: Int,
+    val intrusionEnabled: Boolean
+)
+
+private val registrySeeds = listOf(
+    RegistrySeed("P00", "黛莎·瓦希娅", "host", 0, true),
+    RegistrySeed("P01", "薇拉·瓦希娅", "sub", 1, true),
+    RegistrySeed("P03", "莉莉丝·瓦希娅", "sub", 3, true),
+    RegistrySeed("P04", "卡蜜拉·瓦希娅", "sub", 4, true),
+    RegistrySeed("P05", "米娅·瓦希娅", "sub", 5, true),
+    RegistrySeed("P06", "罗莎·瓦希娅", "sub", 6, true),
+    RegistrySeed("P08", "伊芙·瓦希娅", "sub", 8, true),
+    RegistrySeed("P09", "瑟琳·瓦希娅", "sub", 9, true),
+    RegistrySeed("I01", "塔克", "independent", 101, false),
+    RegistrySeed("I02", "罗林", "independent", 102, false)
+)
 
 /**
  * 业务编排层。
@@ -98,7 +120,7 @@ class ChatRepository(
                     db.personaDao().clear()
                     val entities = list.map { PersonaEntity(id = it.id, name = it.name) }
                     db.personaDao().upsertAll(entities)
-                    ensureHostRegistry(entities)
+                    ensureRegistry(entities)
                     onDone(null)
                 }.onFailure { error ->
                     onDone(error.message ?: "获取人格失败")
@@ -119,22 +141,34 @@ class ChatRepository(
 
     suspend fun deleteRegistry(entry: PersonaRegistryEntity) = db.registryDao().delete(entry)
 
-    /** 首次刷新人格时，把服务端已存在的黛莎自动登记为主人格 P00。 */
-    private suspend fun ensureHostRegistry(personas: List<PersonaEntity>) {
-        if (db.registryDao().get("P00") != null) return
-        val host = personas.firstOrNull { it.name.contains("黛莎", ignoreCase = true) }
-            ?: personas.firstOrNull() ?: return
-        db.registryDao().upsert(
-            PersonaRegistryEntity(
-                code = "P00",
-                displayName = "黛莎·瓦希娅",
-                personaType = "host",
-                astrbotPersonaId = host.name,
-                archiveAccess = "read",
-                intrusionEnabled = true,
-                sortOrder = 0
+    /**
+     * 按人格名把服务端人格批量登记到本地注册表。
+     * 只补缺失项，不覆盖用户已改过的显示名、权限或固定身份。
+     */
+    private suspend fun ensureRegistry(personas: List<PersonaEntity>) {
+        val existing = db.registryDao().observeAll().first().map { it.code }.toSet()
+        registrySeeds.forEach { seed ->
+            if (seed.code in existing) return@forEach
+            val matched = personas.firstOrNull {
+                it.name.startsWith(seed.code, ignoreCase = true)
+            } ?: if (seed.code == "P00") {
+                personas.firstOrNull { it.name.contains("黛莎", ignoreCase = true) }
+            } else {
+                null
+            } ?: return@forEach
+
+            db.registryDao().upsert(
+                PersonaRegistryEntity(
+                    code = seed.code,
+                    displayName = seed.displayName,
+                    personaType = seed.personaType,
+                    astrbotPersonaId = matched.name,
+                    archiveAccess = if (seed.code == "P00") "read" else "none",
+                    intrusionEnabled = seed.intrusionEnabled,
+                    sortOrder = seed.sortOrder
+                )
             )
-        )
+        }
     }
 
     /**
@@ -174,18 +208,19 @@ class ChatRepository(
         return message
     }
 
-    /** 批量修复绑定（换了 API Key 或补了 data 权限之后用）。返回成功条数。 */
-    suspend fun rebindAll(profileId: String): Int {
-        var fixed = 0
+    /** 批量修复绑定（换了 API Key 或补了 data 权限之后用）。 */
+    suspend fun rebindAll(profileId: String): RebindResult {
+        var success = 0
+        var failed = 0
         db.sessionDao().observePrivate(profileId).first().forEach { session ->
-            if (bindPersona(session) == null) fixed++
+            if (bindPersona(session) == null) success++ else failed++
         }
         db.groupDao().observe(profileId).first().forEach { group ->
             db.sessionDao().membersOnce(group.id).forEach { member ->
-                if (bindPersona(member) == null) fixed++
+                if (bindPersona(member) == null) success++ else failed++
             }
         }
-        return fixed
+        return RebindResult(success, failed)
     }
 
     // ---------- 会话 ----------
@@ -334,11 +369,16 @@ class ChatRepository(
         )
 
         val transcript = if (settings.groupContextInjection) buildTranscript(group.id) else ""
+        val senderNickname = profile(group.profileId)?.displayName.orEmpty()
 
         for (member in members(group.id)) {
             onMemberStart(member)
 
-            if (!member.personaBound) bindPersona(member)
+            val bindError = if (!member.personaBound) bindPersona(member) else null
+            if (bindError != null) {
+                onMemberDone(member, "", "人格绑定失败：$bindError")
+                continue
+            }
 
             val payload = if (transcript.isBlank()) {
                 text
@@ -346,7 +386,9 @@ class ChatRepository(
                 "$transcript\n—— 以上是群聊记录，以下是新一轮发言 ——\n$text"
             }
             val segment = JSONObject().put("type", "plain").put("text", payload)
-            val result = streamOnce(usernameOf(member), member.astrbotSessionId, listOf(segment))
+            val result = streamOnce(
+                usernameOf(member), senderNickname, member.astrbotSessionId, listOf(segment)
+            )
 
             if (result.sessionId != null && result.sessionId != member.astrbotSessionId) {
                 db.sessionDao().update(member.copy(astrbotSessionId = result.sessionId))
@@ -406,6 +448,7 @@ class ChatRepository(
     fun send(
         session: SessionEntity,
         username: String,
+        senderNickname: String,
         text: String,
         onEvent: (ChatEvent) -> Unit
     ): Call {
@@ -413,6 +456,7 @@ class ChatRepository(
         return AstrBotApi.streamChat(
             settings = settings,
             username = username,
+            senderNickname = senderNickname,
             sessionId = session.astrbotSessionId,
             segments = segments
         ) { event ->
@@ -442,6 +486,7 @@ class ChatRepository(
 
     private suspend fun streamOnce(
         username: String,
+        senderNickname: String,
         sessionId: String?,
         segments: List<JSONObject>
     ): StreamResult = suspendCancellableCoroutine { continuation ->
@@ -458,7 +503,9 @@ class ChatRepository(
             }
         }
 
-        val call = AstrBotApi.streamChat(settings, username, sessionId, segments) { event ->
+        val call = AstrBotApi.streamChat(
+            settings, username, senderNickname, sessionId, segments
+        ) { event ->
             when (event) {
                 is ChatEvent.SessionId -> newSessionId = event.id
                 is ChatEvent.TextDelta -> text.append(event.text)

@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,6 +30,7 @@ import com.lanileigh.astrbotchat.data.PersonaEntity
 import com.lanileigh.astrbotchat.data.PersonaRegistryEntity
 import com.lanileigh.astrbotchat.data.ProfileEntity
 import com.lanileigh.astrbotchat.data.SessionEntity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lanileigh.astrbotchat.repository.ChatRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -224,10 +226,14 @@ fun HomeRoute(
     var showNewChat by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val sessions by repo.observePrivateSessions(profileId).collectAsState(initial = emptyList())
-    val groups by repo.observeGroups(profileId).collectAsState(initial = emptyList())
-    val personas by repo.observePersonas().collectAsState(initial = emptyList())
-    val registry by repo.observeRegistry().collectAsState(initial = emptyList())
+    val sessions by repo.observePrivateSessions(profileId)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val groups by repo.observeGroups(profileId)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val personas by repo.observePersonas()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val registry by repo.observeRegistry()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     LaunchedEffect(profileId) {
         profile = repo.profile(profileId)
@@ -543,7 +549,7 @@ private fun MePane(
                     Column {
                         Text("黛莎·瓦希娅", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "v0.7.1 · 高清壁纸开屏版",
+                            "v0.8.0 · 服务端适配版",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -693,6 +699,7 @@ fun ChatRoute(
 
     var session by remember { mutableStateOf<SessionEntity?>(null) }
     var username by remember { mutableStateOf("") }
+    var nickname by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
     var streaming by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -700,14 +707,17 @@ fun ChatRoute(
     var currentCall by remember { mutableStateOf<Call?>(null) }
     var showPersonaSheet by remember { mutableStateOf(false) }
 
-    val messages by repo.observeMessages(sessionId).collectAsState(initial = emptyList())
-    val personas by repo.observePersonas().collectAsState(initial = emptyList())
+    val messages by repo.observeMessages(sessionId)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val personas by repo.observePersonas()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val listState = rememberLazyListState()
 
     LaunchedEffect(sessionId) {
         val current = repo.session(sessionId)
         session = current
         username = current?.let { repo.usernameOf(it) }.orEmpty()
+        nickname = current?.let { repo.profile(it.profileId)?.displayName }.orEmpty()
     }
 
     LaunchedEffect(messages.size, streaming.isNotBlank()) {
@@ -729,12 +739,17 @@ fun ChatRoute(
             if (!current.personaBound) {
                 val bindError = repo.bindPersona(current)
                 session = repo.session(sessionId)
-                if (bindError != null) error = "角色绑定失败：$bindError"
+                if (bindError != null) {
+                    error = "角色绑定失败：$bindError"
+                    input = text
+                    sending = false
+                    return@launch
+                }
             }
 
             repo.insertLocalMessage(current.id, "user", text)
             val acc = StringBuilder()
-            currentCall = repo.send(current, username, text) { event ->
+            currentCall = repo.send(current, username, nickname, text) { event ->
                 when (event) {
                     is ChatEvent.TextDelta -> {
                         acc.append(event.text)
@@ -1003,8 +1018,10 @@ fun GroupRoute(
     var sending by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
 
-    val members by repo.observeMembers(groupId).collectAsState(initial = emptyList())
-    val messages by repo.observeGroupMessages(groupId).collectAsState(initial = emptyList())
+    val members by repo.observeMembers(groupId)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val messages by repo.observeGroupMessages(groupId)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val listState = rememberLazyListState()
 
     LaunchedEffect(groupId) {
@@ -1665,6 +1682,12 @@ fun SettingsRoute(
     var status by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val versionName = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "-" }
+    }
 
     Scaffold(
         topBar = {
@@ -1756,8 +1779,13 @@ fun SettingsRoute(
                                     scope.launch {
                                         status = "正在重新绑定…"
                                         val id = repo.activeProfile()?.id
-                                        val fixed = if (id != null) repo.rebindAll(id) else 0
-                                        status = "已重新绑定 $fixed 个角色"
+                                        val result = if (id != null) {
+                                            repo.rebindAll(id)
+                                        } else {
+                                            com.lanileigh.astrbotchat.repository.RebindResult(0, 0)
+                                        }
+                                        status = "已重新绑定 ${result.success} 个角色" +
+                                            if (result.failed > 0) "，失败 ${result.failed} 个" else ""
                                     }
                                 }
                             ) { Text("重新绑定全部角色") }
@@ -1784,8 +1812,28 @@ fun SettingsRoute(
                         NoteLine("data 权限用于把人格写进会话规则；没有它角色会显示「未绑定」。")
                         NoteLine("username 若等于 AstrBot 管理员 ID，Key 必须带 chat:admin，否则 403。")
                         NoteLine("人格在角色创建时静态绑定，不需要插件，也不会在聊天中切换。")
+                        NoteLine("群聊注入的是眼前这条时间线的记录，不是角色之间的私记忆。")
                         NoteLine("默认地址是 EasyTier 内网 10.144.144.4:6185。")
                     }
+                }
+            }
+            item {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        "黛莎·瓦希娅 v$versionName",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "当前版本",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
                 }
             }
         }
