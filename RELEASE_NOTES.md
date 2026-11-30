@@ -16,7 +16,7 @@
 
 ## 构建产物
 
-- `app-debug.apk`：debug 签名，可直接安装到 Android 手机。
+- `daisha-wahia.apk`：debug 签名，可直接安装到 Android 手机（v0.8.0 起改名，更早版本仍为 `app-debug.apk`）。
 - 构建命令：`sh build-apk.sh`
 
 ## 已知限制

@@ -13,6 +13,8 @@ cd "$DIR"
 
 NAME="黛莎·瓦希娅 $VERSION"
 APK="app/build/outputs/apk/debug/app-debug.apk"
+ASSET="daisha-wahia.apk"
+UPLOAD_APK="app/build/outputs/$ASSET"
 NOTES="RELEASE_NOTES.md"
 
 if [ ! -f "$APK" ]; then
@@ -22,6 +24,7 @@ fi
 
 echo "编译 $VERSION ..."
 sh build-apk.sh
+cp "$APK" "$UPLOAD_APK"
 
 echo "提交并打 tag ..."
 git add -A
@@ -52,9 +55,9 @@ try:
         release = json.load(r)
 except urllib.error.HTTPError as e:
     raise SystemExit('创建 Release 失败: '+e.read().decode()[:300])
-apk = pathlib.Path('app/build/outputs/apk/debug/app-debug.apk')
+apk = pathlib.Path('app/build/outputs/daisha-wahia.apk')
 data = apk.read_bytes()
-url = release['upload_url'].split('{')[0] + '?name=' + apk.name
+url = release['upload_url'].split('{')[0] + '?name=daisha-wahia.apk'
 req = urllib.request.Request(url, data=data, method='POST',
     headers={**h,'Content-Type':'application/vnd.android.package-archive','Content-Length':str(len(data))})
 try:

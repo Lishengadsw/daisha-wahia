@@ -112,7 +112,8 @@ App 的形象「黛莎·瓦希娅」采用用户提供的 P00 立绘与头像：
 ```bash
 # 需先安装 Android SDK 到 D:/Android/Sdk（或自行修改 local.properties）
 sh setup-sdk.sh          # 首次安装 SDK 时才需要
-sh build-apk.sh          # 产出 app/build/outputs/apk/debug/app-debug.apk
+sh build-apk.sh          # 本地产出 app/build/outputs/apk/debug/app-debug.apk
+# release.sh 上传时会复制并命名为 daisha-wahia.apk
 sh install-apk.sh        # adb 安装到已连接手机
 ```
 
@@ -121,7 +122,7 @@ sh install-apk.sh        # adb 安装到已连接手机
 ## 发布与回滚
 
 - 每次较大版本改动都会同步到 GitHub，并用 `sh release.sh vX.Y.Z` 创建新 Release。
-- **旧版 Release 与 APK 附件一律保留**，不删除、不覆盖；需要回滚时，从 Releases 页面下载对应旧版本的 `app-debug.apk` 安装即可。
+- **旧版 Release 与 APK 附件一律保留**，不删除、不覆盖；需要回滚时，从 Releases 页面下载对应版本的 APK 安装即可（v0.8.0 起命名为 `daisha-wahia.apk`，更早版本仍为 `app-debug.apk`）。
 
 ## 已知限制
 
