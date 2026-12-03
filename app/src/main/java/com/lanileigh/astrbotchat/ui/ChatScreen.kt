@@ -2,12 +2,14 @@ package com.lanileigh.astrbotchat.ui
 
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -141,12 +143,23 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
         }
     }
 
+    BackHandler { onBack() }
+
     Scaffold(
         containerColor = CreamBg,
         topBar = {
             TopAppBar(
                 title = { Text(title, color = InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回", color = Caramel) } },
+                navigationIcon = {
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        BackChevron(tint = Caramel, size = 24.dp)
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = CreamBg)
             )
         }
@@ -321,8 +334,10 @@ private fun MessageBubble(
     val sentAt = event.root.originServerTs ?: 0L
     val time = remember(sentAt) { if (sentAt > 0) formatClock(sentAt) else "" }
 
+    val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val sidePadding = if (screenWidth >= 600) 12.dp else 2.dp
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
+        Modifier.fillMaxWidth().padding(horizontal = sidePadding, vertical = 3.dp),
         verticalAlignment = Alignment.Top
     ) {
         if (mine) {
@@ -392,29 +407,45 @@ private fun MessageBubble(
 @Composable
 private fun BubbleSurface(mine: Boolean, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(
-        topStart = 18.dp,
-        topEnd = 18.dp,
-        bottomStart = if (mine) 18.dp else 5.dp,
-        bottomEnd = if (mine) 5.dp else 18.dp,
+        topStart = 20.dp,
+        topEnd = 20.dp,
+        bottomStart = if (mine) 20.dp else 6.dp,
+        bottomEnd = if (mine) 6.dp else 20.dp,
     )
-    val gradient = if (mine) {
-        listOf(Color(0xFFEFE3CC), Color(0xFFDFC9A6))
+
+    // 半透明玻璃：两层叠加，底层带模糊色块，顶层是白色高光边。
+    val glassColors = if (mine) {
+        listOf(
+            Color(0xCCFFF6E2),
+            Color(0xA8E8D2AC),
+            Color(0x99D9BE94)
+        )
     } else {
-        listOf(Color(0xFFFFFFFF), Color(0xFFF5EFE3))
+        listOf(
+            Color(0xE6FFFFFF),
+            Color(0xBFF7F1E6),
+            Color(0xA8EDE4D4)
+        )
     }
+
     Box(
         Modifier
             .shadow(
-                elevation = 3.dp,
+                elevation = 7.dp,
                 shape = shape,
-                ambientColor = Color(0x1F000000),
-                spotColor = Color(0x33000000)
+                ambientColor = Color(0x18000000),
+                spotColor = Color(0x2B3A3024)
             )
             .clip(shape)
-            .background(Brush.verticalGradient(gradient))
+            .background(Brush.verticalGradient(glassColors))
             .border(
-                width = 0.8.dp,
-                color = Color.White.copy(alpha = if (mine) 0.5f else 0.85f),
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.92f),
+                        Color.White.copy(alpha = 0.28f)
+                    )
+                ),
                 shape = shape
             )
             .widthIn(max = 268.dp)
