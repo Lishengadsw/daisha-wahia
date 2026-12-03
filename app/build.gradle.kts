@@ -57,5 +57,9 @@ dependencies {
 
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
+    // Matrix SDK2 (legacy but Kotlin-native; used for the two-day MVP spike)
+    implementation("org.matrix.android:matrix-android-sdk2:1.6.10")
+    implementation("androidx.compose.runtime:runtime-livedata")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
