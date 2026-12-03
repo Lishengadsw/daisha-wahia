@@ -36,7 +36,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -252,22 +255,39 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
             }
 
             Row(
-                Modifier.fillMaxWidth().background(CreamSoft).padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                Modifier
+                    .fillMaxWidth()
+                    .background(CreamCard, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
-                TextButton(
+                IconButton(
                     onClick = {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }
-                ) { Text("图片", color = Caramel) }
-                OutlinedTextField(
-                    input, { input = it },
-                    modifier = Modifier.weight(1f),
+                    },
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    PictureIcon(tint = Caramel)
+                }
+                TextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
                     placeholder = { Text("说点什么…", color = InkSecondary) },
                     maxLines = 4,
-                    shape = RoundedCornerShape(18.dp)
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = InkPrimary),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                        cursorColor = Caramel,
+                        focusedPlaceholderColor = InkSecondary,
+                        unfocusedPlaceholderColor = InkSecondary
+                    )
                 )
-                Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = {
                         val text = input.trim()
@@ -276,7 +296,8 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                         error = null
                         room?.sendService()?.sendTextMessage(text)
                     },
-                    shape = RoundedCornerShape(18.dp)
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.padding(start = 4.dp)
                 ) { Text("发送") }
             }
         }

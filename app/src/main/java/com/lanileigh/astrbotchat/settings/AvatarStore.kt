@@ -30,7 +30,7 @@ class AvatarStore(context: Context) {
         "contact_" + Integer.toHexString(userId.hashCode())
 
     companion object {
-        const val DEFAULT_SELF = "preset:p00"
+        const val DEFAULT_SELF = ""
         private const val KEY_SELF = "self"
     }
 }

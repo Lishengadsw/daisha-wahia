@@ -336,14 +336,14 @@ private fun ContactsTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AvatarImage(
-                    name = name,
+                    name = usernameOf(name),
                     seed = room.roomId,
                     size = 46.dp,
                     descriptor = avatarStore.contact(name) ?: guessAvatarForUser(name)
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(name, color = InkPrimary, fontWeight = FontWeight.Medium)
+                    Text(usernameOf(name), color = InkPrimary, fontWeight = FontWeight.Medium)
                     Text("私聊", color = InkSecondary, style = MaterialTheme.typography.labelSmall)
                 }
                 TextButton(onClick = { onAvatar(name) }) { Text("换头像", color = Caramel) }
