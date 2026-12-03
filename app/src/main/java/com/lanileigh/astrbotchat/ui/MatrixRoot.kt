@@ -52,27 +52,98 @@ import com.lanileigh.astrbotchat.easytier.EasyTierProfile
 import com.lanileigh.astrbotchat.easytier.EasyTierState
 import com.lanileigh.astrbotchat.easytier.EasyTierStore
 import com.lanileigh.astrbotchat.net.AuthApi
-import kotlinx.coroutines.launch
+import com.lanileigh.astrbotchat.settings.AccountStore
+import com.lanileigh.astrbotchat.settings.SavedAccount
+import org.matrix.android.sdk.api.auth.data.Credentials
 import org.matrix.android.sdk.api.auth.data.HomeServerConnectionConfig
+import org.matrix.android.sdk.api.session.Session
+import kotlinx.coroutines.launch
 
 const val DEFAULT_HOMESERVER = "https://daisha-matrix.duckdns.org"
 const val DEFAULT_AUTH_BASE = "https://daisha-auth.duckdns.org"
 
 @Composable
 fun MatrixRoot() {
+    val context = LocalContext.current
+    val accountStore = remember { AccountStore(context) }
     var session by remember { mutableStateOf(MatrixHolder.session) }
+    var showAccounts by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
     if (session == null) {
-        AuthScreen(onLoggedIn = { session = it })
-    } else {
-        HomeShell(session = session!!, onLoggedOut = {
-            MatrixHolder.session = null
-            session = null
+        AuthScreen(accountStore = accountStore, onLoggedIn = { logged ->
+            session = logged
         })
+    } else {
+        HomeShell(
+            session = session!!,
+            onSwitchAccount = { showAccounts = true },
+            onLoggedOut = {
+                // 退出登录只清当前会话，账号仍保留在列表中（QQ 式：下次可直接切回）
+                session!!.syncService().stopSync()
+                session!!.close()
+                MatrixHolder.session = null
+                session = null
+            }
+        )
+    }
+
+    if (showAccounts && session != null) {
+        AccountSwitchSheet(
+            currentUserId = session!!.myUserId,
+            accounts = accountStore.all(),
+            onDismiss = { showAccounts = false },
+            onPick = { target ->
+                showAccounts = false
+                scope.launch {
+                    switchAccount(context, accountStore, target.userId)?.let { newSession ->
+                        MatrixHolder.session = newSession
+                        session = newSession
+                    }
+                }
+            },
+            onRemove = { userId ->
+                accountStore.remove(userId)
+                // 刷新列表：用版本号触发重组
+                showAccounts = false
+                showAccounts = true
+            }
+        )
     }
 }
 
+/** 用保存的凭据恢复另一个账号并切换（停掉旧账号同步）。 */
+private suspend fun switchAccount(context: android.content.Context, store: AccountStore, userId: String): Session? {
+    val account = store.get(userId) ?: return null
+    return runCatching {
+        MatrixHolder.session?.let { old ->
+            old.syncService().stopSync()
+            old.close()
+        }
+        val config = HomeServerConnectionConfig.Builder()
+            .withHomeServerUri(android.net.Uri.parse(account.homeserver))
+            .build()
+        val credentials = Credentials(
+            userId = account.userId,
+            accessToken = account.accessToken,
+            refreshToken = null,
+            homeServer = null,
+            deviceId = account.deviceId,
+        )
+        val restored = MatrixHolder.matrix.authenticationService()
+            .createSessionFromSso(config, credentials)
+        restored.open()
+        restored.syncService().startSync(true)
+        store.touch(userId)
+        restored
+    }.getOrNull()
+}
+
 @Composable
-private fun AuthScreen(onLoggedIn: (org.matrix.android.sdk.api.session.Session) -> Unit) {
+private fun AuthScreen(
+    accountStore: AccountStore,
+    onLoggedIn: (Session) -> Unit,
+) {
     var mode by remember { mutableStateOf(0) } // 0 登录 1 注册
     var registered by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     val context = LocalContext.current
@@ -100,6 +171,7 @@ private fun AuthScreen(onLoggedIn: (org.matrix.android.sdk.api.session.Session) 
             Spacer(Modifier.height(12.dp))
             if (mode == 0) {
                 LoginCard(
+                    accountStore = accountStore,
                     initialUser = registered?.first ?: "",
                     initialPassword = registered?.second ?: "",
                     initialHomeserver = registered?.third ?: DEFAULT_HOMESERVER,
@@ -163,6 +235,7 @@ fun NetworkBanner(network: EasyTierState, onConfigure: () -> Unit) {
 
 @Composable
 private fun LoginCard(
+    accountStore: AccountStore,
     initialUser: String = "",
     initialPassword: String = "",
     initialHomeserver: String = DEFAULT_HOMESERVER,
@@ -205,6 +278,19 @@ private fun LoginCard(
                             logged.open()
                             logged.syncService().startSync(true)
                             MatrixHolder.session = logged
+                            // 保存账号到多账号列表
+                            runCatching {
+                                val cp = logged.sessionParams.credentials
+                                accountStore.save(
+                                    SavedAccount(
+                                        userId = cp.userId,
+                                        homeserver = homeserver.trim(),
+                                        accessToken = cp.accessToken,
+                                        deviceId = cp.deviceId,
+                                        lastActiveAt = System.currentTimeMillis()
+                                    )
+                                )
+                            }
                             onLoggedIn(logged)
                         } catch (t: Throwable) {
                             error = t.message ?: t.toString()
@@ -348,6 +434,68 @@ fun NetworkDialog(store: EasyTierStore, onDismiss: () -> Unit) {
                     ) { Text("断开") }
                 }
                 Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("完成") }
+            }
+        }
+    }
+}
+
+/** QQ 式账号面板：弹出已登录账号列表，可切换/移除，并可去登录新账号。 */
+@Composable
+fun AccountSwitchSheet(
+    currentUserId: String,
+    accounts: List<SavedAccount>,
+    onDismiss: () -> Unit,
+    onPick: (SavedAccount) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.BottomCenter) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            colors = CardDefaults.cardColors(containerColor = CreamCard),
+            shape = RoundedCornerShape(22.dp)
+        ) {
+            Column(
+                Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("切换账号", style = MaterialTheme.typography.titleMedium, color = InkPrimary, fontWeight = FontWeight.Bold)
+                Text("已登录 ${accounts.size} 个账号", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
+                accounts.forEach { acc ->
+                    val isCurrent = acc.userId == currentUserId
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { if (!isCurrent) onPick(acc) },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isCurrent) MilkTea else CreamBg
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(36.dp).background(Caramel, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    acc.userId.substringBefore(':').removePrefix("@").take(1).uppercase(),
+                                    color = Color.White, fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    acc.displayName ?: acc.userId.substringBefore(':').removePrefix("@"),
+                                    color = InkPrimary, style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(acc.userId, color = InkSecondary, style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (isCurrent) {
+                                Text("当前", color = Caramel, style = MaterialTheme.typography.labelSmall)
+                            } else {
+                                TextButton(onClick = { onRemove(acc.userId) }) { Text("移除", color = Danger) }
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("取消") }
             }
         }
     }

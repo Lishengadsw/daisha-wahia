@@ -95,6 +95,7 @@ import androidx.compose.foundation.Canvas
 fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Unit) {
     var events by remember { mutableStateOf<List<TimelineEvent>>(emptyList()) }
     var input by remember { mutableStateOf("") }
+    var showEmoji by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingRecall by remember { mutableStateOf<TimelineEvent?>(null) }
     var showRecallEdit by remember { mutableStateOf(false) }
@@ -254,6 +255,10 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 }
             }
 
+        if (showEmoji) {
+            EmojiPanel(onPick = { emoji -> input += emoji })
+        }
+
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -268,6 +273,12 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                     modifier = Modifier.size(42.dp)
                 ) {
                     PictureIcon(tint = Caramel)
+                }
+                IconButton(
+                    onClick = { showEmoji = !showEmoji },
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    SmileIcon(tint = Caramel)
                 }
                 TextField(
                     value = input,
@@ -301,6 +312,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 ) { Text("发送") }
             }
         }
+
         }
     }
 
@@ -380,6 +392,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 }
             }
         }
+
     }
 
     if (showBackgroundPicker) {

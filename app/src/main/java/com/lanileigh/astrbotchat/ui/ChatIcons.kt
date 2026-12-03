@@ -48,3 +48,20 @@ fun PictureIcon(modifier: Modifier = Modifier, tint: Color = Caramel) {
         )
     }
 }
+
+/** 输入框左侧的表情图标（笑脸），Canvas 画。 */
+@Composable
+fun SmileIcon(modifier: Modifier = Modifier, tint: Color = Caramel) {
+    Canvas(modifier.size(24.dp)) {
+        val w = size.width
+        val stroke = w * 0.09f
+        drawCircle(center = Offset(w / 2f, w / 2f), radius = w * 0.40f, color = tint, style = Stroke(width = stroke))
+        drawCircle(center = Offset(w * 0.37f, w * 0.40f), radius = w * 0.05f, color = tint)
+        drawCircle(center = Offset(w * 0.63f, w * 0.40f), radius = w * 0.05f, color = tint)
+        val smile = Path().apply {
+            moveTo(w * 0.32f, w * 0.58f)
+            quadraticBezierTo(w * 0.50f, w * 0.78f, w * 0.68f, w * 0.58f)
+        }
+        drawPath(path = smile, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
+    }
+}

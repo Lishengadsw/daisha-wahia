@@ -76,7 +76,11 @@ private val TABS = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeShell(session: Session, onLoggedOut: () -> Unit) {
+fun HomeShell(
+    session: Session,
+    onSwitchAccount: () -> Unit,
+    onLoggedOut: () -> Unit,
+) {
     var tab by remember { mutableStateOf(0) }
     var openRoomId by remember { mutableStateOf<String?>(null) }
     var openRoomTitle by remember { mutableStateOf("") }
@@ -157,6 +161,7 @@ fun HomeShell(session: Session, onLoggedOut: () -> Unit) {
                         avatarTargetUserId = null
                         showAvatarPicker = true
                     },
+                    onSwitchAccount = onSwitchAccount,
                     onLoggedOut = onLoggedOut
                 )
             }
@@ -411,6 +416,7 @@ private fun MeTab(
     avatarVersion: Int,
     onConfigureNetwork: () -> Unit,
     onAvatar: () -> Unit,
+    onSwitchAccount: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {
     val network by EasyTierController.state.collectAsState()
@@ -427,7 +433,10 @@ private fun MeTab(
             colors = CardDefaults.cardColors(containerColor = CreamCard),
             shape = RoundedCornerShape(20.dp)
         ) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onSwitchAccount).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 AvatarImage(
                     name = displayName,
                     seed = session.myUserId,
@@ -440,7 +449,7 @@ private fun MeTab(
                     Text(displayName, color = InkPrimary, fontWeight = FontWeight.Medium)
                     Text(session.myUserId, color = InkSecondary, style = MaterialTheme.typography.labelSmall)
                 }
-                TextButton(onClick = onAvatar) { Text("修改", color = Caramel) }
+                TextButton(onClick = onAvatar) { Text("头像", color = Caramel) }
             }
         }
 
@@ -457,6 +466,17 @@ private fun MeTab(
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = CreamSoft)
                 Text("版本", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
                 Text("${BuildConfig.VERSION_NAME}", color = InkPrimary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onSwitchAccount),
+            colors = CardDefaults.cardColors(containerColor = CreamCard),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("切换账号", color = InkPrimary, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                Text("›", color = InkSecondary, style = MaterialTheme.typography.titleLarge)
             }
         }
 
