@@ -70,6 +70,10 @@ import org.matrix.android.sdk.api.session.room.model.message.MessageType
 import org.matrix.android.sdk.api.session.room.timeline.Timeline
 import org.matrix.android.sdk.api.session.room.timeline.TimelineEvent
 import org.matrix.android.sdk.api.session.room.timeline.TimelineSettings
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -85,6 +89,11 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val room = remember(roomId) { session.getRoom(roomId) }
+    val myDisplayName = remember(session.myUserId) {
+        runCatching { session.userService().getUser(session.myUserId)?.displayName }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: "我"
+    }
     val timeline = remember(roomId) {
         room?.timelineService()?.createTimeline(null, TimelineSettings(initialSize = 40))
     }
@@ -149,12 +158,13 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(events, key = { it.localId }) { event ->
+                items(events.sortedWith(compareBy { it.root.originServerTs ?: Long.MAX_VALUE }), key = { it.localId }) { event ->
                     val type = event.root.getClearType()
                     if (type == EventType.MESSAGE) {
                         MessageBubble(
                             session = session,
                             event = event,
+                            myDisplayName = myDisplayName,
                             onRecall = { pendingRecall = event },
                             onRecallAndEdit = {
                                 pendingRecall = event
@@ -297,6 +307,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
 private fun MessageBubble(
     session: Session,
     event: TimelineEvent,
+    myDisplayName: String,
     onRecall: () -> Unit,
     onRecallAndEdit: () -> Unit,
 ) {
@@ -304,49 +315,112 @@ private fun MessageBubble(
     val body = content?.get("body") as? String ?: ""
     val msgType = content?.get("msgtype") as? String
     val mine = event.senderInfo.userId == session.myUserId
+    val senderName = event.senderInfo.displayName
+        ?: event.senderInfo.userId.substringBefore(':').removePrefix("@")
     var menu by remember { mutableStateOf(false) }
+    val sentAt = event.root.originServerTs ?: 0L
+    val time = remember(sentAt) { if (sentAt > 0) formatClock(sentAt) else "" }
 
     Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Box {
-            Card(
-                modifier = Modifier
-                    .widthIn(max = 280.dp)
-                    .combinedClickable(
-                        onClick = {},
-                        onLongClick = { if (mine) menu = true }
-                    ),
-                colors = CardDefaults.cardColors(containerColor = if (mine) MilkTea else CreamCard),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    if (!mine) {
-                        Text(
-                            event.senderInfo.displayName ?: event.senderInfo.userId,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Caramel
-                        )
-                    }
+        if (mine) {
+            Spacer(Modifier.weight(1f))
+        } else {
+            InitialAvatar(senderName, seed = event.senderInfo.userId, size = 38.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+
+        Column(
+            horizontalAlignment = if (mine) Alignment.End else Alignment.Start
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!mine) {
+                    Text(
+                        senderName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = avatarColor(event.senderInfo.userId).copy(alpha = 0.95f),
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    time,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSecondary.copy(alpha = 0.7f)
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Box {
+                BubbleSurface(mine = mine) {
                     when {
                         msgType == MessageType.MSGTYPE_IMAGE -> ImageBubble(session, content)
-                        body.isBlank() -> Text("消息已撤回", color = InkSecondary, style = MaterialTheme.typography.bodySmall)
-                        else -> Text(body, color = InkPrimary)
+                        body.isBlank() -> Text(
+                            "消息已撤回",
+                            color = InkSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        else -> Text(body, color = InkPrimary, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("撤回") }, onClick = {
-                    menu = false
-                    onRecall()
-                })
-                DropdownMenuItem(text = { Text("撤回并重写") }, onClick = {
-                    menu = false
-                    onRecallAndEdit()
-                })
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("撤回") }, onClick = {
+                        menu = false
+                        onRecall()
+                    })
+                    DropdownMenuItem(text = { Text("撤回并重写") }, onClick = {
+                        menu = false
+                        onRecallAndEdit()
+                    })
+                }
             }
         }
+
+        if (mine) {
+            Spacer(Modifier.width(8.dp))
+            SelfAvatar(myDisplayName, size = 38.dp)
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** 气泡外观：浅色渐变 + 外投影 + 顶部高光边，做出一点厚度。 */
+@Composable
+private fun BubbleSurface(mine: Boolean, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(
+        topStart = 18.dp,
+        topEnd = 18.dp,
+        bottomStart = if (mine) 18.dp else 5.dp,
+        bottomEnd = if (mine) 5.dp else 18.dp,
+    )
+    val gradient = if (mine) {
+        listOf(Color(0xFFEFE3CC), Color(0xFFDFC9A6))
+    } else {
+        listOf(Color(0xFFFFFFFF), Color(0xFFF5EFE3))
+    }
+    Box(
+        Modifier
+            .shadow(
+                elevation = 3.dp,
+                shape = shape,
+                ambientColor = Color(0x1F000000),
+                spotColor = Color(0x33000000)
+            )
+            .clip(shape)
+            .background(Brush.verticalGradient(gradient))
+            .border(
+                width = 0.8.dp,
+                color = Color.White.copy(alpha = if (mine) 0.5f else 0.85f),
+                shape = shape
+            )
+            .widthIn(max = 268.dp)
+            .padding(horizontal = 13.dp, vertical = 9.dp)
+    ) {
+        content()
     }
 }
 

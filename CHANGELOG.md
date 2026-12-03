@@ -1,6 +1,17 @@
 # 版本记录
 
-## v0.9.1 — EasyTier 联调修复（当前版本）
+## v0.9.2 — 界面调整（当前版本）
+
+- 「人格」标签改为「联系人」。
+- 消息气泡重做：头像 + 昵称 + 时间 + 渐变投影气泡，左右分栏。
+- 会话列表头像按成员数区分私聊/群聊；行布局改为「头像 + 标题 + 末条消息」。
+- 时间线按 originServerTs 排序，本地回显置底。
+
+## 版本号规则（开发阶段）
+
+`v0.xx.xx`：小修改只加最后一位；大修改动中间一位并把最后一位归零；第一位在开发阶段不动，正式版才允许改。
+
+## v0.9.1 — EasyTier 联调修复
 
 - 修正 EasyTier 2.x 配置：`[network_identity]`、`[[peer]] uri`、`[flags] mtu/enable_encryption`、`dhcp = true`；这些字段写错会被静默忽略。
 - 去掉 `addDisallowedApplication`，让 App 自身也能走隧道访问 homeserver。

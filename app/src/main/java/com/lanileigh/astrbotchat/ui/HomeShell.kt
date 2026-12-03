@@ -68,7 +68,7 @@ private data class Tab(val label: String, val icon: String)
 
 private val TABS = listOf(
     Tab("消息", "💬"),
-    Tab("人格", "👤"),
+    Tab("联系人", "👤"),
     Tab("群聊", "🏠"),
     Tab("我的", "⚙"),
 )
@@ -143,11 +143,35 @@ fun HomeShell(session: Session, onLoggedOut: () -> Unit) {
     if (showCreate) CreateRoomDialog(session) { showCreate = false }
 }
 
+private data class RoomMeta(val isGroup: Boolean, val peerName: String?)
+
 @Composable
 private fun RoomListTab(session: Session, onOpen: (RoomSummary) -> Unit) {
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
         .observeAsState(emptyList())
+    var meta by remember { mutableStateOf<Map<String, RoomMeta>>(emptyMap()) }
+
+    LaunchedEffect(rooms.size) {
+        meta = withContext(Dispatchers.IO) {
+            rooms.associate { room ->
+                val members = runCatching {
+                    session.getRoom(room.roomId)?.membershipService()
+                        ?.getRoomMembers(roomMemberQueryParams {
+                            memberships = listOf(Membership.JOIN)
+                            excludeSelf = true
+                        })
+                }.getOrNull().orEmpty()
+                val count = runCatching {
+                    session.getRoom(room.roomId)?.membershipService()?.getNumberOfJoinedMembers()
+                }.getOrNull() ?: (members.size + 1)
+                room.roomId to RoomMeta(
+                    isGroup = count > 2,
+                    peerName = members.firstOrNull()?.let { it.displayName ?: it.userId }
+                )
+            }
+        }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -155,7 +179,8 @@ private fun RoomListTab(session: Session, onOpen: (RoomSummary) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(rooms, key = { it.roomId }) { room ->
-            RoomRow(room) { onOpen(room) }
+            val m = meta[room.roomId]
+            RoomRow(room, isGroup = m?.isGroup ?: !room.isDirect, peerName = m?.peerName) { onOpen(room) }
         }
         if (rooms.isEmpty()) {
             item {
@@ -170,35 +195,40 @@ private fun RoomListTab(session: Session, onOpen: (RoomSummary) -> Unit) {
 }
 
 @Composable
-private fun RoomRow(room: RoomSummary, onClick: () -> Unit) {
+private fun RoomRow(
+    room: RoomSummary,
+    isGroup: Boolean,
+    peerName: String? = null,
+    onClick: () -> Unit,
+) {
     val preview = room.latestPreviewableEvent?.root?.getClearContent()?.get("body") as? String
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = CreamCard),
-        shape = RoundedCornerShape(18.dp)
+    val title = room.displayName ?: room.roomId
+    val avatarName = if (isGroup) title else (peerName ?: title)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(46.dp).background(MilkTea, CircleShape),
-                contentAlignment = Alignment.Center
-            ) { Text((room.displayName ?: "?").take(1), color = InkPrimary, fontWeight = FontWeight.Bold) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    room.displayName ?: room.roomId,
-                    color = InkPrimary,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    preview?.takeIf { it.isNotBlank() } ?: "还没有消息",
-                    color = InkSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        if (isGroup) GroupAvatar(avatarName, size = 46.dp)
+        else InitialAvatar(avatarName, seed = peerName ?: room.roomId, size = 46.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                color = InkPrimary,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                preview?.takeIf { it.isNotBlank() } ?: "还没有消息",
+                color = InkSecondary,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -235,20 +265,18 @@ private fun ContactsTab(session: Session, onOpen: (RoomSummary) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(directRooms, key = { it.first.roomId }) { (room, name) ->
-            Card(
-                modifier = Modifier.fillMaxWidth().clickable { onOpen(room) },
-                colors = CardDefaults.cardColors(containerColor = CreamCard),
-                shape = RoundedCornerShape(18.dp)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpen(room) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).background(MilkTea, CircleShape), contentAlignment = Alignment.Center) {
-                        Text(name.take(1), color = InkPrimary, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(name, color = InkPrimary, fontWeight = FontWeight.Medium)
-                        Text("私聊", color = InkSecondary, style = MaterialTheme.typography.labelSmall)
-                    }
+                InitialAvatar(name, seed = room.roomId, size = 46.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(name, color = InkPrimary, fontWeight = FontWeight.Medium)
+                    Text("私聊", color = InkSecondary, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -298,7 +326,7 @@ private fun GroupsTab(session: Session, onCreate: () -> Unit, onOpen: (RoomSumma
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(groupRooms, key = { it.roomId }) { room ->
-                RoomRow(room) { onOpen(room) }
+                RoomRow(room, isGroup = true) { onOpen(room) }
             }
             if (groupRooms.isEmpty()) {
                 item { Text("还没有群聊。", Modifier.padding(16.dp), color = InkSecondary) }
