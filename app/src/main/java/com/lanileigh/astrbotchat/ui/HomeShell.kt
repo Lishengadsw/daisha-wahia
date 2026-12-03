@@ -171,7 +171,7 @@ private fun RoomListTab(session: Session, onOpen: (RoomSummary, String?) -> Unit
                 }.getOrNull() ?: (members.size + 1)
                 room.roomId to RoomMeta(
                     isGroup = count > 2,
-                    peerName = members.firstOrNull()?.let { it.displayName ?: it.userId }
+                    peerName = members.firstOrNull()?.userId
                 )
             }
         }
@@ -208,8 +208,9 @@ private fun RoomRow(
     onClick: () -> Unit,
 ) {
     val preview = room.latestPreviewableEvent?.root?.getClearContent()?.get("body") as? String
-    val title = room.displayName ?: room.roomId
-    val avatarName = if (isGroup) title else (peerName ?: title)
+    val roomName = room.displayName ?: room.roomId
+    val title = if (!isGroup && peerName != null) usernameOf(peerName!!) else roomName
+    val avatarName = if (isGroup) roomName else (peerName?.let { usernameOf(it) } ?: roomName)
     Row(
         Modifier
             .fillMaxWidth()
@@ -259,7 +260,7 @@ private fun ContactsTab(session: Session, onOpen: (RoomSummary, String) -> Unit)
                 }.getOrNull().orEmpty()
                 if (members.size == 1) {
                     val other = members.first()
-                    room to (other.displayName ?: other.userId)
+                    room to other.userId
                 } else null
             }
         }
