@@ -1,5 +1,8 @@
 package com.lanileigh.astrbotchat.ui
 
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -7,11 +10,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -99,5 +107,59 @@ fun SelfAvatar(name: String, size: Dp = 44.dp, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center
     ) {
         Text(initialOf(name), color = Color(0xFF4A4238), fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.4f).sp)
+    }
+}
+
+/**
+ * 统一头像入口：有配置就显示图片，没有就退回首字头像。
+ * descriptor 来自 AvatarStore：`preset:xxx` 或 `uri:...`。
+ */
+@Composable
+fun AvatarImage(
+    name: String,
+    seed: String = name,
+    size: Dp = 44.dp,
+    descriptor: String?,
+    isSelf: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    when (val desc = AvatarDescriptor.parse(descriptor)) {
+        is AvatarDescriptor.Preset -> {
+            Image(
+                painter = painterResource(desc.preset.resId),
+                contentDescription = name,
+                modifier = modifier.size(size).clip(CircleShape),
+                contentScale = ContentScale.Crop
+            )
+        }
+        is AvatarDescriptor.Image -> {
+            val bitmap = remember(desc.uri) {
+                runCatching {
+                    context.contentResolver.openInputStream(Uri.parse(desc.uri))?.use { input ->
+                        BitmapFactory.decodeStream(input)?.asImageBitmap()
+                    }
+                }.getOrNull()
+            }
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = name,
+                    modifier = modifier.size(size).clip(CircleShape),
+                    contentScale = ContentScale.Crop
+                )
+            } else if (isSelf) {
+                SelfAvatar(name, size, modifier)
+            } else {
+                InitialAvatar(name, seed, size, modifier = modifier)
+            }
+        }
+        null -> {
+            if (isSelf) {
+                SelfAvatar(name, size, modifier)
+            } else {
+                InitialAvatar(name, seed, size, modifier = modifier)
+            }
+        }
     }
 }

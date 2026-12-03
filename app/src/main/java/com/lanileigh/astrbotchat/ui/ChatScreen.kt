@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.geometry.Offset
+import com.lanileigh.astrbotchat.settings.AvatarStore
 import com.lanileigh.astrbotchat.settings.ChatBackgroundStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -100,6 +101,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val bgStore = remember { ChatBackgroundStore(context) }
+    val avatarStore = remember { AvatarStore(context) }
     var backgroundDescriptor by remember(roomId) { mutableStateOf(bgStore.resolve(roomId)) }
     var showBackgroundPicker by remember { mutableStateOf(false) }
     val room = remember(roomId) { session.getRoom(roomId) }
@@ -219,6 +221,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                             session = session,
                             event = event,
                             myDisplayName = myDisplayName,
+                            avatarStore = avatarStore,
                             glass = backdrop?.glass,
                             backdropOrigin = backdropOrigin,
                             onRecall = { pendingRecall = event },
@@ -374,6 +377,7 @@ private fun MessageBubble(
     session: Session,
     event: TimelineEvent,
     myDisplayName: String,
+    avatarStore: AvatarStore,
     glass: ImageBitmap?,
     backdropOrigin: Offset,
     onRecall: () -> Unit,
@@ -399,7 +403,13 @@ private fun MessageBubble(
         if (mine) {
             Spacer(Modifier.weight(1f))
         } else {
-            InitialAvatar(senderName, seed = event.senderInfo.userId, size = 38.dp)
+            AvatarImage(
+                name = senderName,
+                seed = event.senderInfo.userId,
+                size = 38.dp,
+                descriptor = avatarStore.contact(event.senderInfo.userId)
+                    ?: guessAvatarForUser(event.senderInfo.userId)
+            )
             Spacer(Modifier.width(8.dp))
         }
 
@@ -459,7 +469,13 @@ private fun MessageBubble(
 
         if (mine) {
             Spacer(Modifier.width(8.dp))
-            SelfAvatar(myDisplayName, size = 38.dp)
+            AvatarImage(
+                name = myDisplayName,
+                seed = session.myUserId,
+                size = 38.dp,
+                descriptor = avatarStore.self(),
+                isSelf = true
+            )
         } else {
             Spacer(Modifier.weight(1f))
         }

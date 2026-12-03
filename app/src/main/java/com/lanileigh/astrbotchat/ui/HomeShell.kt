@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.livedata.observeAsState
 import com.lanileigh.astrbotchat.BuildConfig
+import com.lanileigh.astrbotchat.settings.AvatarStore
 import com.lanileigh.astrbotchat.easytier.EasyTierController
 import com.lanileigh.astrbotchat.easytier.EasyTierState
 import com.lanileigh.astrbotchat.easytier.EasyTierStore
@@ -81,8 +82,12 @@ fun HomeShell(session: Session, onLoggedOut: () -> Unit) {
     var openRoomTitle by remember { mutableStateOf("") }
     var showNetwork by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
+    var showAvatarPicker by remember { mutableStateOf(false) }
+    var avatarTargetUserId by remember { mutableStateOf<String?>(null) }
+    var avatarVersion by remember { mutableStateOf(0) }
     val context = LocalContext.current
     val store = remember { EasyTierStore(context) }
+    val avatarStore = remember { AvatarStore(context) }
 
     if (openRoomId != null) {
         ChatScreen(
@@ -122,25 +127,61 @@ fun HomeShell(session: Session, onLoggedOut: () -> Unit) {
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
-                0 -> RoomListTab(session) { room, peer ->
+                0 -> RoomListTab(session, avatarStore, avatarVersion) { room, peer ->
                     openRoomId = room.roomId
                     openRoomTitle = peer?.let { usernameOf(it) } ?: (room.displayName ?: room.roomId)
                 }
-                1 -> ContactsTab(session) { room, peer ->
-                    openRoomId = room.roomId
-                    openRoomTitle = usernameOf(peer)
-                }
-                2 -> GroupsTab(session, onCreate = { showCreate = true }) { room ->
+                1 -> ContactsTab(
+                    session = session,
+                    avatarStore = avatarStore,
+                    avatarVersion = avatarVersion,
+                    onOpen = { room, peer ->
+                        openRoomId = room.roomId
+                        openRoomTitle = usernameOf(peer)
+                    },
+                    onAvatar = { userId ->
+                        avatarTargetUserId = userId
+                        showAvatarPicker = true
+                    }
+                )
+                2 -> GroupsTab(session, avatarStore, avatarVersion, onCreate = { showCreate = true }) { room ->
                     openRoomId = room.roomId
                     openRoomTitle = room.displayName ?: room.roomId
                 }
-                else -> MeTab(session, onConfigureNetwork = { showNetwork = true }, onLoggedOut = onLoggedOut)
+                else -> MeTab(
+                    session = session,
+                    avatarStore = avatarStore,
+                    avatarVersion = avatarVersion,
+                    onConfigureNetwork = { showNetwork = true },
+                    onAvatar = {
+                        avatarTargetUserId = null
+                        showAvatarPicker = true
+                    },
+                    onLoggedOut = onLoggedOut
+                )
             }
         }
     }
 
     if (showNetwork) NetworkDialog(store) { showNetwork = false }
     if (showCreate) CreateRoomDialog(session) { showCreate = false }
+    if (showAvatarPicker) {
+        val target = avatarTargetUserId
+        AvatarPickerSheet(
+            title = if (target == null) "我的头像" else "设置 ${usernameOf(target)} 的头像",
+            current = if (target == null) avatarStore.self() else avatarStore.contact(target),
+            onDismiss = { showAvatarPicker = false },
+            onApplied = { desc ->
+                if (target == null) avatarStore.setSelf(desc) else avatarStore.setContact(target!!, desc)
+                avatarVersion++
+            },
+            onCleared = {
+                if (target == null) avatarStore.setSelf(AvatarStore.DEFAULT_SELF)
+                else avatarStore.clearContact(target!!)
+                avatarVersion++
+            }
+        )
+    }
 }
 
 private data class RoomMeta(val isGroup: Boolean, val peerName: String?)
@@ -150,7 +191,7 @@ private fun usernameOf(value: String): String =
     value.substringBefore(':').removePrefix("@").ifBlank { value }
 
 @Composable
-private fun RoomListTab(session: Session, onOpen: (RoomSummary, String?) -> Unit) {
+private fun RoomListTab(session: Session, avatarStore: AvatarStore, avatarVersion: Int, onOpen: (RoomSummary, String?) -> Unit) {
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
         .observeAsState(emptyList())
@@ -184,7 +225,7 @@ private fun RoomListTab(session: Session, onOpen: (RoomSummary, String?) -> Unit
     ) {
         items(rooms, key = { it.roomId }) { room ->
             val m = meta[room.roomId]
-            RoomRow(room, isGroup = m?.isGroup ?: !room.isDirect, peerName = m?.peerName) {
+            RoomRow(room, avatarStore, isGroup = m?.isGroup ?: !room.isDirect, peerName = m?.peerName) {
                 onOpen(room, m?.peerName)
             }
         }
@@ -203,6 +244,7 @@ private fun RoomListTab(session: Session, onOpen: (RoomSummary, String?) -> Unit
 @Composable
 private fun RoomRow(
     room: RoomSummary,
+    avatarStore: AvatarStore,
     isGroup: Boolean,
     peerName: String? = null,
     onClick: () -> Unit,
@@ -218,8 +260,16 @@ private fun RoomRow(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (isGroup) GroupAvatar(avatarName, size = 46.dp)
-        else InitialAvatar(avatarName, seed = peerName ?: room.roomId, size = 46.dp)
+        if (isGroup) {
+            GroupAvatar(avatarName, size = 46.dp)
+        } else {
+            AvatarImage(
+                name = avatarName,
+                seed = peerName ?: room.roomId,
+                size = 46.dp,
+                descriptor = peerName?.let { avatarStore.contact(it) ?: guessAvatarForUser(it) }
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -241,7 +291,13 @@ private fun RoomRow(
 }
 
 @Composable
-private fun ContactsTab(session: Session, onOpen: (RoomSummary, String) -> Unit) {
+private fun ContactsTab(
+    session: Session,
+    avatarStore: AvatarStore,
+    avatarVersion: Int,
+    onOpen: (RoomSummary, String) -> Unit,
+    onAvatar: (String) -> Unit,
+) {
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
         .observeAsState(emptyList())
@@ -279,12 +335,18 @@ private fun ContactsTab(session: Session, onOpen: (RoomSummary, String) -> Unit)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InitialAvatar(name, seed = room.roomId, size = 46.dp)
+                AvatarImage(
+                    name = name,
+                    seed = room.roomId,
+                    size = 46.dp,
+                    descriptor = avatarStore.contact(name) ?: guessAvatarForUser(name)
+                )
                 Spacer(Modifier.width(12.dp))
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text(name, color = InkPrimary, fontWeight = FontWeight.Medium)
                     Text("私聊", color = InkSecondary, style = MaterialTheme.typography.labelSmall)
                 }
+                TextButton(onClick = { onAvatar(name) }) { Text("换头像", color = Caramel) }
             }
         }
         if (directRooms.isEmpty()) {
@@ -294,7 +356,7 @@ private fun ContactsTab(session: Session, onOpen: (RoomSummary, String) -> Unit)
 }
 
 @Composable
-private fun GroupsTab(session: Session, onCreate: () -> Unit, onOpen: (RoomSummary) -> Unit) {
+private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion: Int, onCreate: () -> Unit, onOpen: (RoomSummary) -> Unit) {
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
         .observeAsState(emptyList())
@@ -333,7 +395,7 @@ private fun GroupsTab(session: Session, onCreate: () -> Unit, onOpen: (RoomSumma
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(groupRooms, key = { it.roomId }) { room ->
-                RoomRow(room, isGroup = true) { onOpen(room) }
+                RoomRow(room, avatarStore, isGroup = true) { onOpen(room) }
             }
             if (groupRooms.isEmpty()) {
                 item { Text("还没有群聊。", Modifier.padding(16.dp), color = InkSecondary) }
@@ -343,7 +405,14 @@ private fun GroupsTab(session: Session, onCreate: () -> Unit, onOpen: (RoomSumma
 }
 
 @Composable
-private fun MeTab(session: Session, onConfigureNetwork: () -> Unit, onLoggedOut: () -> Unit) {
+private fun MeTab(
+    session: Session,
+    avatarStore: AvatarStore,
+    avatarVersion: Int,
+    onConfigureNetwork: () -> Unit,
+    onAvatar: () -> Unit,
+    onLoggedOut: () -> Unit,
+) {
     val network by EasyTierController.state.collectAsState()
     val displayName = remember(session.myUserId) {
         runCatching { session.userService().getUser(session.myUserId)?.displayName }.getOrNull()
@@ -359,14 +428,19 @@ private fun MeTab(session: Session, onConfigureNetwork: () -> Unit, onLoggedOut:
             shape = RoundedCornerShape(20.dp)
         ) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(52.dp).background(MilkTea, CircleShape), contentAlignment = Alignment.Center) {
-                    Text(displayName.take(1), color = InkPrimary, fontWeight = FontWeight.Bold)
-                }
+                AvatarImage(
+                    name = displayName,
+                    seed = session.myUserId,
+                    size = 52.dp,
+                    descriptor = avatarStore.self(),
+                    isSelf = true
+                )
                 Spacer(Modifier.width(14.dp))
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text(displayName, color = InkPrimary, fontWeight = FontWeight.Medium)
                     Text(session.myUserId, color = InkSecondary, style = MaterialTheme.typography.labelSmall)
                 }
+                TextButton(onClick = onAvatar) { Text("修改", color = Caramel) }
             }
         }
 
