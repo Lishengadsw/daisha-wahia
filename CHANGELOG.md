@@ -1,6 +1,18 @@
 # 版本记录
 
-## v0.8.0 — 服务端适配版（当前版本）
+## v0.9.0 — Matrix 重构版（当前版本）
+
+- 协议整体切换到 Matrix：App 使用 `matrix-android-sdk2`，不再直连 AstrBot WebChat。
+- 人格改为 homeserver 上的真实账号；App 只持有用户自己的令牌。
+- 群聊改为 Matrix 原生房间，手动创建、手动邀请成员，不预生成。
+- 四栏结构：消息 / 人格 / 群聊 / 我的。
+- 图片消息：选图、压缩上传、`m.image` 发送、按需下载显示。
+- 撤回与撤回重写：`m.room.redaction` + 撤回后发新消息；旧内容不再进入上下文。
+- 邀请码注册：App 内注册，一人一码、一次性，成功后自动登录。
+- EasyTier 内嵌：打包 `libeasytier_android_jni.so`（arm64-v8a）+ `VpnService`，可配置网络名称/密码/节点/代理网段。
+- 奶油色主题；聊天背景不透明，保证文字可读。
+
+## v0.8.0 — 服务端适配版
 
 - 修正人格绑定规则：`config_overrides` → `session_service_config`，规则值改为 `{"persona_id": "<人格名>"}`；源码注释同步更新。
 - 聊天请求透传 `sender_nickname`（取 Profile 显示名），服务端支持后角色会叫昵称而不是 username。
