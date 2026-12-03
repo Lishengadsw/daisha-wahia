@@ -122,13 +122,13 @@ fun HomeShell(session: Session, onLoggedOut: () -> Unit) {
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
-                0 -> RoomListTab(session) { room ->
+                0 -> RoomListTab(session) { room, peer ->
                     openRoomId = room.roomId
-                    openRoomTitle = room.displayName ?: room.roomId
+                    openRoomTitle = peer?.let { usernameOf(it) } ?: (room.displayName ?: room.roomId)
                 }
-                1 -> ContactsTab(session) { room ->
+                1 -> ContactsTab(session) { room, peer ->
                     openRoomId = room.roomId
-                    openRoomTitle = room.displayName ?: room.roomId
+                    openRoomTitle = usernameOf(peer)
                 }
                 2 -> GroupsTab(session, onCreate = { showCreate = true }) { room ->
                     openRoomId = room.roomId
@@ -145,8 +145,12 @@ fun HomeShell(session: Session, onLoggedOut: () -> Unit) {
 
 private data class RoomMeta(val isGroup: Boolean, val peerName: String?)
 
+/** 私聊标题用 Matrix 用户名（@ 之前、: 之前的部分），不用带 emoji 的显示名。 */
+private fun usernameOf(value: String): String =
+    value.substringBefore(':').removePrefix("@").ifBlank { value }
+
 @Composable
-private fun RoomListTab(session: Session, onOpen: (RoomSummary) -> Unit) {
+private fun RoomListTab(session: Session, onOpen: (RoomSummary, String?) -> Unit) {
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
         .observeAsState(emptyList())
@@ -180,7 +184,9 @@ private fun RoomListTab(session: Session, onOpen: (RoomSummary) -> Unit) {
     ) {
         items(rooms, key = { it.roomId }) { room ->
             val m = meta[room.roomId]
-            RoomRow(room, isGroup = m?.isGroup ?: !room.isDirect, peerName = m?.peerName) { onOpen(room) }
+            RoomRow(room, isGroup = m?.isGroup ?: !room.isDirect, peerName = m?.peerName) {
+                onOpen(room, m?.peerName)
+            }
         }
         if (rooms.isEmpty()) {
             item {
@@ -234,7 +240,7 @@ private fun RoomRow(
 }
 
 @Composable
-private fun ContactsTab(session: Session, onOpen: (RoomSummary) -> Unit) {
+private fun ContactsTab(session: Session, onOpen: (RoomSummary, String) -> Unit) {
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
         .observeAsState(emptyList())
@@ -268,7 +274,7 @@ private fun ContactsTab(session: Session, onOpen: (RoomSummary) -> Unit) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { onOpen(room) }
+                    .clickable { onOpen(room, name) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
