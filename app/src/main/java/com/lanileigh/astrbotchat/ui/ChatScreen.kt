@@ -61,6 +61,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +81,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.foundation.Canvas
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -98,6 +106,18 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
     }
     val timeline = remember(roomId) {
         room?.timelineService()?.createTimeline(null, TimelineSettings(initialSize = 40))
+    }
+
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    var backdrop by remember { mutableStateOf<ChatBackdrop?>(null) }
+    var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(configuration.screenWidthDp, configuration.screenHeightDp) {
+        backdrop = withContext(Dispatchers.Default) {
+            val w = with(density) { configuration.screenWidthDp.dp.toPx().toInt() }
+            val h = with(density) { configuration.screenHeightDp.dp.toPx().toInt() }
+            createDefaultChatBackdrop(w, h)
+        }
     }
 
     DisposableEffect(timeline) {
@@ -164,7 +184,16 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
             )
         }
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            backdrop?.let { bg ->
+                ChatBackdropImage(
+                    bg,
+                    Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { coords -> backdropOrigin = coords.positionInWindow() }
+                )
+            }
+            Column(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -178,6 +207,8 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                             session = session,
                             event = event,
                             myDisplayName = myDisplayName,
+                            glass = backdrop?.glass,
+                            backdropOrigin = backdropOrigin,
                             onRecall = { pendingRecall = event },
                             onRecallAndEdit = {
                                 pendingRecall = event
@@ -233,6 +264,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                     shape = RoundedCornerShape(18.dp)
                 ) { Text("发送") }
             }
+        }
         }
     }
 
@@ -321,6 +353,8 @@ private fun MessageBubble(
     session: Session,
     event: TimelineEvent,
     myDisplayName: String,
+    glass: ImageBitmap?,
+    backdropOrigin: Offset,
     onRecall: () -> Unit,
     onRecallAndEdit: () -> Unit,
 ) {
@@ -331,6 +365,7 @@ private fun MessageBubble(
     val senderName = event.senderInfo.displayName
         ?: event.senderInfo.userId.substringBefore(':').removePrefix("@")
     var menu by remember { mutableStateOf(false) }
+    var bubbleOrigin by remember { mutableStateOf(Offset.Zero) }
     val sentAt = event.root.originServerTs ?: 0L
     val time = remember(sentAt) { if (sentAt > 0) formatClock(sentAt) else "" }
 
@@ -369,8 +404,15 @@ private fun MessageBubble(
                 )
             }
             Spacer(Modifier.height(4.dp))
-            Box {
-                BubbleSurface(mine = mine) {
+            Box(
+                Modifier.onGloballyPositioned { coords -> bubbleOrigin = coords.positionInWindow() }
+            ) {
+                BubbleSurface(
+                    mine = mine,
+                    glass = glass,
+                    backdropOrigin = backdropOrigin,
+                    bubbleOrigin = bubbleOrigin,
+                ) {
                     when {
                         msgType == MessageType.MSGTYPE_IMAGE -> ImageBubble(session, content)
                         body.isBlank() -> Text(
@@ -405,7 +447,13 @@ private fun MessageBubble(
 
 /** 气泡外观：浅色渐变 + 外投影 + 顶部高光边，做出一点厚度。 */
 @Composable
-private fun BubbleSurface(mine: Boolean, content: @Composable () -> Unit) {
+private fun BubbleSurface(
+    mine: Boolean,
+    glass: ImageBitmap?,
+    backdropOrigin: Offset,
+    bubbleOrigin: Offset,
+    content: @Composable () -> Unit,
+) {
     val shape = RoundedCornerShape(
         topStart = 20.dp,
         topEnd = 20.dp,
@@ -413,19 +461,15 @@ private fun BubbleSurface(mine: Boolean, content: @Composable () -> Unit) {
         bottomEnd = if (mine) 6.dp else 20.dp,
     )
 
-    // 半透明玻璃：两层叠加，底层带模糊色块，顶层是白色高光边。
-    val glassColors = if (mine) {
-        listOf(
-            Color(0xCCFFF6E2),
-            Color(0xA8E8D2AC),
-            Color(0x99D9BE94)
-        )
+    val tint = if (mine) {
+        listOf(Color(0x66FFF6E2), Color(0x44E8D2AC), Color(0x33D9BE94))
     } else {
-        listOf(
-            Color(0xE6FFFFFF),
-            Color(0xBFF7F1E6),
-            Color(0xA8EDE4D4)
-        )
+        listOf(Color(0x99FFFFFF), Color(0x77F7F1E6), Color(0x66EDE4D4))
+    }
+    val fallback = if (mine) {
+        listOf(Color(0xCCFFF6E2), Color(0xA8E8D2AC), Color(0x99D9BE94))
+    } else {
+        listOf(Color(0xE6FFFFFF), Color(0xBFF7F1E6), Color(0xA8EDE4D4))
     }
 
     Box(
@@ -437,21 +481,40 @@ private fun BubbleSurface(mine: Boolean, content: @Composable () -> Unit) {
                 spotColor = Color(0x2B3A3024)
             )
             .clip(shape)
-            .background(Brush.verticalGradient(glassColors))
             .border(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.92f),
-                        Color.White.copy(alpha = 0.28f)
-                    )
+                    listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.28f))
                 ),
                 shape = shape
             )
             .widthIn(max = 268.dp)
-            .padding(horizontal = 13.dp, vertical = 9.dp)
     ) {
-        content()
+        Box(Modifier.fillMaxSize().clip(shape)) {
+            if (glass != null) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val bw = size.width.toInt().coerceAtLeast(1)
+                    val bh = size.height.toInt().coerceAtLeast(1)
+                    val sx = (bubbleOrigin.x - backdropOrigin.x).toInt().coerceAtLeast(0)
+                        .coerceAtMost((glass.width - bw).coerceAtLeast(0))
+                    val sy = (bubbleOrigin.y - backdropOrigin.y).toInt().coerceAtLeast(0)
+                        .coerceAtMost((glass.height - bh).coerceAtLeast(0))
+                    drawImage(
+                        image = glass,
+                        srcOffset = IntOffset(sx, sy),
+                        srcSize = IntSize(bw, bh),
+                        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                        alpha = 0.95f
+                    )
+                }
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(tint)))
+            } else {
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(fallback)))
+            }
+        }
+        Box(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
+            content()
+        }
     }
 }
 
