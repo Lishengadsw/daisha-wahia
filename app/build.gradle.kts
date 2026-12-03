@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,13 +15,30 @@ android {
         applicationId = "com.lanileigh.astrbotchat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.9.0"
+        versionCode = 11
+        versionName = "0.9.1"
     }
 
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    /**
+     * EasyTier 默认网络参数从 local.properties 读取（该文件已被 .gitignore 忽略），
+     * 仓库里不出现网络密钥；留空则由用户在 App 内手动填写。
+     */
+    val localProps = Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun prop(key: String): String = (localProps.getProperty(key) ?: "").replace("\"", "")
+
+    defaultConfig {
+        buildConfigField("String", "EASYTIER_NETWORK", "\"${prop("easytier.network")}\"")
+        buildConfigField("String", "EASYTIER_SECRET", "\"${prop("easytier.secret")}\"")
+        buildConfigField("String", "EASYTIER_PEERS", "\"${prop("easytier.peers")}\"")
+        buildConfigField("String", "EASYTIER_PROXY", "\"${prop("easytier.proxy")}\"")
     }
 
     compileOptions {

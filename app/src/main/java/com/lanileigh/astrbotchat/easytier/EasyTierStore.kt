@@ -3,6 +3,7 @@ package com.lanileigh.astrbotchat.easytier
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.lanileigh.astrbotchat.BuildConfig
 
 /** 持久化 EasyTier 配置。网络密钥放加密存储，不进代码、不进 APK 资源。 */
 class EasyTierStore(context: Context) {
@@ -27,16 +28,18 @@ class EasyTierStore(context: Context) {
             ?.split('\n')
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
-            ?: DEFAULT_PEERS
+            ?.takeIf { it.isNotEmpty() }
+            ?: defaultPeers()
         val proxy = prefs.getString(KEY_PROXY, null)
             ?.split('\n')
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
-            ?: listOf("10.200.200.0/24")
+            ?.takeIf { it.isNotEmpty() }
+            ?: defaultProxy()
         return EasyTierProfile(
             instanceName = prefs.getString(KEY_INSTANCE, "daisha-android") ?: "daisha-android",
-            networkName = prefs.getString(KEY_NETWORK, "daishaapp") ?: "daishaapp",
-            networkSecret = prefs.getString(KEY_SECRET, "") ?: "",
+            networkName = prefs.getString(KEY_NETWORK, null)?.takeIf { it.isNotBlank() } ?: defaultNetwork(),
+            networkSecret = prefs.getString(KEY_SECRET, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.EASYTIER_SECRET,
             peers = peers,
             hostname = prefs.getString(KEY_HOSTNAME, "") ?: "",
             proxyNetworks = proxy,
@@ -62,5 +65,22 @@ class EasyTierStore(context: Context) {
         private const val KEY_PEERS = "peers"
         private const val KEY_HOSTNAME = "hostname"
         private const val KEY_PROXY = "proxy_networks"
+
+        private fun defaultNetwork(): String =
+            BuildConfig.EASYTIER_NETWORK.ifBlank { "daishaapp" }
+
+        private fun defaultPeers(): List<String> =
+            BuildConfig.EASYTIER_PEERS
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .ifEmpty { DEFAULT_PEERS }
+
+        private fun defaultProxy(): List<String> =
+            BuildConfig.EASYTIER_PROXY
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .ifEmpty { listOf("10.200.200.0/24") }
     }
 }

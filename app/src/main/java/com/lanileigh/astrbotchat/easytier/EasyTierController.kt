@@ -57,7 +57,10 @@ object EasyTierController {
         _state.value = EasyTierState.Connecting("正在启动 EasyTier…")
 
         scope.launch {
-            val rc = runCatching { EasyTierJNI.runNetworkInstance(profile.toToml()) }
+            val toml = profile.toToml()
+            Log.i(TAG, "启动配置:\n$toml")
+            runCatching { EasyTierJNI.deleteNetworkInstance(profile.instanceName) }
+            val rc = runCatching { EasyTierJNI.runNetworkInstance(toml) }
                 .getOrElse { t ->
                     Log.e(TAG, "runNetworkInstance 异常", t)
                     _state.value = EasyTierState.Failed(t.message ?: "启动失败")
@@ -70,6 +73,7 @@ object EasyTierController {
                 return@launch
             }
             Log.i(TAG, "网络实例已启动: ${profile.instanceName}")
+            Log.i(TAG, "listInstances=${runCatching { EasyTierJNI.listInstances(8) }.getOrNull()}")
             awaitVirtualIp(profile)
         }
     }
@@ -92,8 +96,12 @@ object EasyTierController {
                 _state.value = EasyTierState.Connecting("等待分配虚拟 IP…")
                 continue
             }
-            startTunnel(profile, ipv4, info.proxyCidrs)
-            _state.value = EasyTierState.Connected(ipv4, info.peers, info.proxyCidrs)
+            startTunnel(profile, ipv4, info.proxyCidrs.ifEmpty { profile.proxyNetworks })
+            _state.value = EasyTierState.Connected(
+                ipv4 = ipv4,
+                peers = info.peers,
+                routes = info.proxyCidrs.ifEmpty { profile.proxyNetworks },
+            )
             startPolling(profile)
             return
         }
@@ -183,8 +191,12 @@ object EasyTierController {
     )
 
     private fun readInstance(instanceName: String): InstanceInfo? {
-        val raw = runCatching { EasyTierJNI.collectNetworkInfos(16) }.getOrNull() ?: return null
-        if (raw.isBlank()) return null
+        val raw = runCatching { EasyTierJNI.collectNetworkInfos(16) }.getOrNull()
+        if (raw.isNullOrBlank()) {
+            Log.d(TAG, "collectNetworkInfos 为空")
+            return null
+        }
+        Log.d(TAG, "networkInfos=${raw.take(600)}")
         return runCatching { parse(raw, instanceName) }
             .onFailure { Log.w(TAG, "解析网络信息失败: ${it.message} raw=${raw.take(300)}") }
             .getOrNull()

@@ -1,6 +1,14 @@
 # 版本记录
 
-## v0.9.0 — Matrix 重构版（当前版本）
+## v0.9.1 — EasyTier 联调修复（当前版本）
+
+- 修正 EasyTier 2.x 配置：`[network_identity]`、`[[peer]] uri`、`[flags] mtu/enable_encryption`、`dhcp = true`；这些字段写错会被静默忽略。
+- 去掉 `addDisallowedApplication`，让 App 自身也能走隧道访问 homeserver。
+- 默认网络参数改由 `local.properties` 注入，密钥不进仓库。
+- 连接前清理同名实例。
+- 实测：虚拟 IP 10.200.200.3，p2p 47ms，隧道内 HTTPS 登录、收发消息、bot 回复全通。
+
+## v0.9.0 — Matrix 重构版
 
 - 协议整体切换到 Matrix：App 使用 `matrix-android-sdk2`，不再直连 AstrBot WebChat。
 - 人格改为 homeserver 上的真实账号；App 只持有用户自己的令牌。

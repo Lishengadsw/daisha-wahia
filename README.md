@@ -61,7 +61,7 @@ LLM / LivingMemory / 群插件
 | 撤回 / 撤回并重写 | ✅ 已接入 |
 | 注册（邀请码） | ✅ 已接入 |
 | 手动建群 | ✅ 已接入 |
-| EasyTier 内嵌（VpnService） | 🧪 已接入，待与 `daishaapp` 网络联调 |
+| EasyTier 内嵌（VpnService） | ✅ 已联调（虚拟 IP + 隧道内 HTTPS 收发） |
 | 多账号切换 | ⏳ 待做 |
 | 表情面板 / 颜文字 / 自定义表情 | ⏳ 待做 |
 | 聊天背景 | ⏳ 待做 |
@@ -90,6 +90,18 @@ App 形象「黛莎·瓦希娅」采用用户提供的 P00 立绘与头像：浅
 | 存储 | Room + EncryptedSharedPreferences |
 | 构建 | Gradle 8.9 + AGP 8.6.1 |
 | SDK | compileSdk 35，minSdk 24 |
+
+### EasyTier 网络参数
+
+默认网络名、密钥、初始节点、代理网段从 `local.properties` 注入（该文件已被 `.gitignore` 忽略），
+在仓库里不出现网络密钥。留空则用户在 App 内手动填写。
+
+```properties
+easytier.network=daishaapp
+easytier.secret=...
+easytier.peers=tcp://<node>:12010,udp://<node>:12010
+easytier.proxy=10.200.200.0/24
+```
 
 ### EasyTier 原生库
 

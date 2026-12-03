@@ -347,7 +347,7 @@ private fun MeTab(session: Session, onConfigureNetwork: () -> Unit, onLoggedOut:
                 Text(session.sessionParams.homeServerUrl ?: "-", color = InkPrimary, style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = CreamSoft)
                 Text("版本", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
-                Text("${BuildConfig.VERSION_NAME} (matrix-v2)", color = InkPrimary, style = MaterialTheme.typography.bodySmall)
+                Text("${BuildConfig.VERSION_NAME}", color = InkPrimary, style = MaterialTheme.typography.bodySmall)
             }
         }
 

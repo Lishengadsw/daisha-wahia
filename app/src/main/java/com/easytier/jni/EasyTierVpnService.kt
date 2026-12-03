@@ -81,9 +81,8 @@ class EasyTierVpnService : VpnService() {
             .setMtu(1420)
             .addAddress(ip, prefix)
 
-        // EasyTier 自己不走代理，避免回环
-        runCatching { builder.addDisallowedApplication(packageName) }
-            .onFailure { Log.w(TAG, "排除自身失败: ${it.message}") }
+        // 不把本应用排除在外：App 自己也要通过隧道访问 homeserver。
+        // EasyTier 连接远端节点用的是公网地址，不在代理网段内，因此不会形成回环。
 
         var routeCount = 0
         cidrs.distinct().forEach { cidr ->
