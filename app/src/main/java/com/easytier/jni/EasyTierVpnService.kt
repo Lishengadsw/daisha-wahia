@@ -130,7 +130,7 @@ class EasyTierVpnService : VpnService() {
                 val manager = getSystemService(NotificationManager::class.java)
                 if (manager.getNotificationChannel(CHANNEL_ID) == null) {
                     manager.createNotificationChannel(
-                        NotificationChannel(CHANNEL_ID, "虚拟局域网", NotificationManager.IMPORTANCE_LOW)
+                        NotificationChannel(CHANNEL_ID, "黛莎网络", NotificationManager.IMPORTANCE_LOW)
                     )
                 }
             }
@@ -152,7 +152,7 @@ class EasyTierVpnService : VpnService() {
             Notification.Builder(this)
         }
         builder.setContentTitle("黛莎网络已连接")
-            .setContentText("虚拟局域网正在运行")
+            .setContentText("黛莎网络正在运行")
             .setSmallIcon(com.lanileigh.astrbotchat.R.mipmap.ic_launcher)
             .setOngoing(true)
         pending?.let { builder.setContentIntent(it) }

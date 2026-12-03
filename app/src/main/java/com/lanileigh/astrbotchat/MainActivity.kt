@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppEntry()
         }
-        // 启动时自动接入虚拟局域网；首次会弹一次系统 VPN 授权。
+        // 启动时自动接入黛莎网络；首次会弹一次系统 VPN 授权。
         connectNetwork()
     }
 

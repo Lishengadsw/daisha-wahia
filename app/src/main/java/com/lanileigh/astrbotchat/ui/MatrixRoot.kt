@@ -100,7 +100,7 @@ private fun AuthScreen(onLoggedIn: (org.matrix.android.sdk.api.session.Session) 
             Spacer(Modifier.height(12.dp))
             if (mode == 0) {
                 LoginCard(
-                    initialUser = registered?.first ?: "tester3",
+                    initialUser = registered?.first ?: "",
                     initialPassword = registered?.second ?: "",
                     initialHomeserver = registered?.third ?: DEFAULT_HOMESERVER,
                     autoLogin = registered != null,
@@ -142,10 +142,10 @@ private fun TabChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun NetworkBanner(network: EasyTierState, onConfigure: () -> Unit) {
     val (text, color) = when (network) {
-        is EasyTierState.Connected -> "虚拟局域网已连接 · ${network.ipv4 ?: "-"} · ${network.peers} 个节点" to Success
+        is EasyTierState.Connected -> "黛莎网络已连接 · ${network.ipv4 ?: "-"} · ${network.peers} 个节点" to Success
         is EasyTierState.Connecting -> (network.detail) to Caramel
         is EasyTierState.Failed -> ("网络未连接：${network.message}") to Danger
-        EasyTierState.Stopped -> "虚拟局域网未连接" to InkSecondary
+        EasyTierState.Stopped -> "黛莎网络未连接" to InkSecondary
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -163,7 +163,7 @@ fun NetworkBanner(network: EasyTierState, onConfigure: () -> Unit) {
 
 @Composable
 private fun LoginCard(
-    initialUser: String = "tester3",
+    initialUser: String = "",
     initialPassword: String = "",
     initialHomeserver: String = DEFAULT_HOMESERVER,
     autoLogin: Boolean = false,
@@ -277,7 +277,7 @@ private fun RegisterCard(onRegistered: (String, String, String) -> Unit) {
     }
 }
 
-/** 连接/断开虚拟局域网，并允许改网络参数。 */
+/** 连接/断开黛莎网络，并允许改网络参数。 */
 @Composable
 fun NetworkDialog(store: EasyTierStore, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -310,7 +310,7 @@ fun NetworkDialog(store: EasyTierStore, onDismiss: () -> Unit) {
                 Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("虚拟局域网", style = MaterialTheme.typography.titleMedium, color = InkPrimary, fontWeight = FontWeight.Bold)
+                Text("黛莎网络", style = MaterialTheme.typography.titleMedium, color = InkPrimary, fontWeight = FontWeight.Bold)
                 Text(
                     when (val s = state) {
                         is EasyTierState.Connected -> "已连接 ${s.ipv4 ?: ""}，${s.peers} 个节点"

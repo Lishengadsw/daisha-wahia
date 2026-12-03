@@ -72,7 +72,7 @@ object AuthApi {
             )
         } catch (t: Throwable) {
             Log.w(TAG, "注册请求失败", t)
-            Result.Failed(t.message ?: "网络错误，检查是否已连上虚拟局域网")
+            Result.Failed(t.message ?: "网络错误，检查是否已连上黛莎网络")
         }
     }
 
