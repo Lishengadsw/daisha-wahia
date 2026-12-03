@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.geometry.Offset
+import com.lanileigh.astrbotchat.settings.ChatBackgroundStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,6 +99,9 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val bgStore = remember { ChatBackgroundStore(context) }
+    var backgroundDescriptor by remember(roomId) { mutableStateOf(bgStore.resolve(roomId)) }
+    var showBackgroundPicker by remember { mutableStateOf(false) }
     val room = remember(roomId) { session.getRoom(roomId) }
     val myDisplayName = remember(session.myUserId) {
         runCatching { session.userService().getUser(session.myUserId)?.displayName }.getOrNull()
@@ -112,11 +116,14 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
     val density = LocalDensity.current
     var backdrop by remember { mutableStateOf<ChatBackdrop?>(null) }
     var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(configuration.screenWidthDp, configuration.screenHeightDp) {
+    LaunchedEffect(backgroundDescriptor, configuration.screenWidthDp, configuration.screenHeightDp) {
         backdrop = withContext(Dispatchers.Default) {
             val w = with(density) { configuration.screenWidthDp.dp.toPx().toInt() }
             val h = with(density) { configuration.screenHeightDp.dp.toPx().toInt() }
-            createDefaultChatBackdrop(w, h)
+            when (val desc = BackgroundDescriptor.parse(backgroundDescriptor)) {
+                is BackgroundDescriptor.Preset -> createPresetChatBackdrop(desc.preset, w, h)
+                is BackgroundDescriptor.Image -> createImageChatBackdrop(context, desc.uri, w, h)
+            }
         }
     }
 
@@ -178,6 +185,11 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                         contentAlignment = Alignment.Center
                     ) {
                         BackChevron(tint = Caramel, size = 24.dp)
+                    }
+                },
+                actions = {
+                    TextButton(onClick = { showBackgroundPicker = true }) {
+                        Text("背景", color = Caramel)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = CreamBg)
@@ -344,6 +356,15 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 }
             }
         }
+    }
+
+    if (showBackgroundPicker) {
+        ChatBackgroundPickerSheet(
+            roomId = roomId,
+            current = backgroundDescriptor,
+            onDismiss = { showBackgroundPicker = false },
+            onApplied = { backgroundDescriptor = it }
+        )
     }
 }
 
