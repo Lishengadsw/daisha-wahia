@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -27,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -50,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.livedata.observeAsState
 import com.lanileigh.astrbotchat.BuildConfig
+import com.lanileigh.astrbotchat.net.FriendsApi
 import com.lanileigh.astrbotchat.settings.AvatarStore
 import com.lanileigh.astrbotchat.easytier.EasyTierController
 import com.lanileigh.astrbotchat.easytier.EasyTierState
@@ -62,6 +66,7 @@ import org.matrix.android.sdk.api.session.getRoom
 import org.matrix.android.sdk.api.session.room.model.Membership
 import org.matrix.android.sdk.api.session.room.model.RoomSummary
 import org.matrix.android.sdk.api.session.room.model.create.CreateRoomParams
+import org.matrix.android.sdk.api.session.room.model.create.CreateRoomPreset
 import org.matrix.android.sdk.api.session.room.roomSummaryQueryParams
 import org.matrix.android.sdk.api.session.room.members.roomMemberQueryParams
 
@@ -90,6 +95,7 @@ fun HomeShell(
     var avatarTargetUserId by remember { mutableStateOf<String?>(null) }
     var avatarVersion by remember { mutableStateOf(0) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val store = remember { EasyTierStore(context) }
     val avatarStore = remember { AvatarStore(context) }
 
@@ -142,6 +148,18 @@ fun HomeShell(
                     onOpen = { room, peer ->
                         openRoomId = room.roomId
                         openRoomTitle = usernameOf(peer)
+                    },
+                    onOpenFriend = { friend ->
+                        // 找已有的双人房；没有就建一个并邀请，然后进聊天页
+                        scope.launch {
+                            val existing = withContext(Dispatchers.IO) {
+                                findOrCreateDirectRoom(session, friend.userId)
+                            }
+                            existing?.let {
+                                openRoomId = it
+                                openRoomTitle = usernameOf(friend.userId)
+                            }
+                        }
                     },
                     onAvatar = { userId ->
                         avatarTargetUserId = userId
@@ -301,15 +319,31 @@ private fun ContactsTab(
     avatarStore: AvatarStore,
     avatarVersion: Int,
     onOpen: (RoomSummary, String) -> Unit,
+    onOpenFriend: (FriendsApi.Friend) -> Unit,
     onAvatar: (String) -> Unit,
 ) {
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
         .observeAsState(emptyList())
     val scope = rememberCoroutineScope()
-    var directRooms by remember { mutableStateOf<List<Pair<RoomSummary, String>>>(emptyList()) }
+    val token = session.sessionParams.credentials.accessToken
 
-    LaunchedEffect(rooms.size) {
+    var friends by remember { mutableStateOf<List<FriendsApi.Friend>>(emptyList()) }
+    var directRooms by remember { mutableStateOf<List<Pair<RoomSummary, String>>>(emptyList()) }
+    var showAdd by remember { mutableStateOf(false) }
+    var showRequests by remember { mutableStateOf(false) }
+    var refresh by remember { mutableStateOf(0) }
+
+    // 服务端好友列表（API 失败时静默回退到双人房推导）
+    LaunchedEffect(token, refresh) {
+        when (val r = FriendsApi.list(token)) {
+            is FriendsApi.Result.Ok -> friends = r.data
+            is FriendsApi.Result.Failed -> friends = emptyList()
+        }
+    }
+
+    // 本地双人房推导，作为兜底 + 快速进房的依据
+    LaunchedEffect(rooms.size, refresh) {
         directRooms = withContext(Dispatchers.IO) {
             rooms.mapNotNull { room ->
                 val members = runCatching {
@@ -319,46 +353,240 @@ private fun ContactsTab(
                             excludeSelf = true
                         })
                 }.getOrNull().orEmpty()
-                if (members.size == 1) {
-                    val other = members.first()
-                    room to other.userId
-                } else null
+                if (members.size == 1) room to members.first().userId else null
             }
         }
     }
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(directRooms, key = { it.first.roomId }) { (room, name) ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpen(room, name) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AvatarImage(
-                    name = usernameOf(name),
-                    seed = room.roomId,
-                    size = 46.dp,
-                    descriptor = avatarStore.contact(name) ?: guessAvatarForUser(name)
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(usernameOf(name), color = InkPrimary, fontWeight = FontWeight.Medium)
-                    Text("私聊", color = InkSecondary, style = MaterialTheme.typography.labelSmall)
-                }
-                TextButton(onClick = { onAvatar(name) }) { Text("换头像", color = Caramel) }
+    // 合并：好友优先（带 name），双人房里不在好友列表的也显示（兜底）
+    val directByUser = directRooms.associateBy { it.second }
+    val entries = remember(friends, directRooms) {
+        val result = mutableListOf<Triple<String, String, RoomSummary?>>()
+        friends.forEach { f ->
+            result.add(Triple(f.userId, f.name, directByUser[f.userId]?.first))
+        }
+        directRooms.forEach { (room, uid) ->
+            if (friends.none { it.userId == uid }) {
+                result.add(Triple(uid, usernameOf(uid), room))
             }
         }
-        if (directRooms.isEmpty()) {
-            item { Text("还没有一对一的人。有人私聊你之后会出现在这里。", Modifier.padding(24.dp), color = InkSecondary) }
+        result.toList()
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(onClick = { showAdd = true }, modifier = Modifier.weight(1f)) { Text("添加好友") }
+            OutlinedButton(onClick = { showRequests = true }, modifier = Modifier.weight(1f)) { Text("好友请求") }
+        }
+        LazyColumn(
+            Modifier.fillMaxSize().weight(1f),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(items = entries, key = { triple: Triple<String, String, RoomSummary?> -> triple.first }) { (userId, name, room) ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (room != null) onOpen(room, userId)
+                            else onOpenFriend(FriendsApi.Friend(userId, name))
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AvatarImage(
+                        name = usernameOf(name),
+                        seed = userId,
+                        size = 46.dp,
+                        descriptor = avatarStore.contact(userId) ?: guessAvatarForUser(userId)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(usernameOf(name), color = InkPrimary, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (friends.any { it.userId == userId }) "好友" else "私聊",
+                            color = InkSecondary, style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    TextButton(onClick = { onAvatar(userId) }) { Text("换头像", color = Caramel) }
+                }
+            }
+            if (entries.isEmpty()) {
+                item { Text("还没有好友。点「添加好友」发起请求。", Modifier.padding(24.dp), color = InkSecondary) }
+            }
+        }
+    }
+
+    if (showAdd) {
+        AddFriendDialog(
+            token = token,
+            myUserId = session.myUserId,
+            onDismiss = { showAdd = false },
+            onAdded = { showAdd = false; refresh++ }
+        )
+    }
+    if (showRequests) {
+        FriendRequestsDialog(
+            token = token,
+            onDismiss = { showRequests = false },
+            onChanged = { refresh++ }
+        )
+    }
+}
+
+/** 找与某人的双人房；没有就建一个并邀请，返回 roomId。 */
+private suspend fun findOrCreateDirectRoom(session: Session, peerId: String): String? = withContext(Dispatchers.IO) {
+    // 先找已有双人房
+    val summaries = runCatching {
+        session.roomService().getRoomSummaries(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
+    }.getOrNull().orEmpty()
+    for (room in summaries) {
+        val members = runCatching {
+            session.getRoom(room.roomId)?.membershipService()
+                ?.getRoomMembers(roomMemberQueryParams {
+                    memberships = listOf(Membership.JOIN)
+                    excludeSelf = true
+                })
+        }.getOrNull().orEmpty()
+        if (members.size == 1 && members.first().userId == peerId) return@withContext room.roomId
+    }
+    // 没有就建一个
+    return@withContext runCatching {
+        val params = CreateRoomParams().apply {
+            invitedUserIds.add(peerId)
+            preset = CreateRoomPreset.PRESET_TRUSTED_PRIVATE_CHAT
+            isDirect = true
+        }
+        session.roomService().createRoom(params)
+    }.getOrNull()
+}
+
+@Composable
+private fun AddFriendDialog(token: String, myUserId: String, onDismiss: () -> Unit, onAdded: () -> Unit) {
+    var input by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            colors = CardDefaults.cardColors(containerColor = CreamCard),
+            shape = RoundedCornerShape(22.dp)
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("添加好友", style = MaterialTheme.typography.titleMedium, color = InkPrimary, fontWeight = FontWeight.Bold)
+                if (done) {
+                    Text("请求已发出，等待对方接受。", color = InkPrimary)
+                    TextButton(onClick = onAdded, modifier = Modifier.fillMaxWidth()) { Text("完成") }
+                } else {
+                    OutlinedTextField(
+                        input, { input = it },
+                        label = { Text("对方用户名") },
+                        placeholder = { Text("tester2") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true
+                    )
+                    Text("提示：输入用户名即可，系统会自动补全服务器地址。", color = InkSecondary, style = MaterialTheme.typography.labelSmall)
+                    error?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodySmall) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("取消", color = InkSecondary) }
+                        Button(
+                            onClick = {
+                                val name = input.trim().substringBefore(':').removePrefix("@")
+                                if (name.isBlank()) { error = "请输入用户名"; return@Button }
+                                busy = true; error = null
+                                scope.launch {
+                                    val server = myUserId.substringAfter(':', "").ifBlank { "daisha-matrix.duckdns.org" }
+                                    val fullId = "@$name:$server"
+                                    when (val r = FriendsApi.add(token, fullId)) {
+                                        is FriendsApi.Result.Ok -> done = true
+                                        is FriendsApi.Result.Failed -> error = r.message
+                                    }
+                                    busy = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f), enabled = !busy
+                        ) { Text(if (busy) "发送中…" else "发送") }
+                    }
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun FriendRequestsDialog(token: String, onDismiss: () -> Unit, onChanged: () -> Unit) {
+    var requests by remember { mutableStateOf<FriendsApi.Requests?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(token) {
+        when (val r = FriendsApi.requests(token)) {
+            is FriendsApi.Result.Ok -> requests = r.data
+            is FriendsApi.Result.Failed -> error = r.message
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            colors = CardDefaults.cardColors(containerColor = CreamCard),
+            shape = RoundedCornerShape(22.dp)
+        ) {
+            Column(
+                Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("好友请求", style = MaterialTheme.typography.titleMedium, color = InkPrimary, fontWeight = FontWeight.Bold)
+                error?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodySmall) }
+                val incoming = requests?.incoming.orEmpty()
+                if (incoming.isEmpty() && requests != null) {
+                    Text("没有待处理请求", color = InkSecondary, style = MaterialTheme.typography.bodySmall)
+                }
+                incoming.forEach { req ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(req.name, color = InkPrimary, fontWeight = FontWeight.Medium)
+                            Text(req.userId, color = InkSecondary, style = MaterialTheme.typography.labelSmall)
+                        }
+                        TextButton(onClick = {
+                            busy = true
+                            scope.launch {
+                                FriendsApi.respond(token, req.id, accept = false)
+                                requests = requests?.copy(incoming = incoming.filter { it.id != req.id })
+                                busy = false; onChanged()
+                            }
+                        }, enabled = !busy) { Text("拒绝", color = InkSecondary) }
+                        TextButton(onClick = {
+                            busy = true
+                            scope.launch {
+                                when (FriendsApi.respond(token, req.id, accept = true)) {
+                                    is FriendsApi.Result.Ok -> {
+                                        requests = requests?.copy(incoming = incoming.filter { it.id != req.id })
+                                        onChanged()
+                                    }
+                                    is FriendsApi.Result.Failed -> error = "接受失败"
+                                }
+                                busy = false
+                            }
+                        }, enabled = !busy) { Text("接受", color = Caramel) }
+                    }
+                }
+                val outgoing = requests?.outgoing.orEmpty()
+                if (outgoing.isNotEmpty()) {
+                    Text("已发出", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
+                    outgoing.forEach { req -> Text(req.name, color = InkSecondary, style = MaterialTheme.typography.bodySmall) }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("关闭") }
+            }
+        }
+    }
+}
+
 
 @Composable
 private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion: Int, onCreate: () -> Unit, onOpen: (RoomSummary) -> Unit) {
