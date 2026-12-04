@@ -97,6 +97,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
     var input by remember { mutableStateOf("") }
     var showEmoji by remember { mutableStateOf(false) }
     var showPlusMenu by remember { mutableStateOf(false) }
+    var showRoomInfo by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingRecall by remember { mutableStateOf<TimelineEvent?>(null) }
     var showRecallEdit by remember { mutableStateOf(false) }
@@ -195,6 +196,9 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                     }
                 },
                 actions = {
+                    TextButton(onClick = { showRoomInfo = true }) {
+                        Text("群信息", color = Caramel)
+                    }
                     TextButton(onClick = { showBackgroundPicker = true }) {
                         Text("背景", color = Caramel)
                     }
@@ -422,6 +426,15 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
             }
         }
 
+    }
+
+    if (showRoomInfo) {
+        RoomInfoSheet(
+            session = session,
+            roomId = roomId,
+            onDismiss = { showRoomInfo = false },
+            onLeft = { showRoomInfo = false; onBack() }
+        )
     }
 
     if (showBackgroundPicker) {

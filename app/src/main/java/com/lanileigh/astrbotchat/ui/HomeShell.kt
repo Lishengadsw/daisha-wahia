@@ -92,12 +92,29 @@ fun HomeShell(
     var showNetwork by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
     var showAvatarPicker by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var avatarTargetUserId by remember { mutableStateOf<String?>(null) }
     var avatarVersion by remember { mutableStateOf(0) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { EasyTierStore(context) }
     val avatarStore = remember { AvatarStore(context) }
+
+    if (showSettings) {
+        SettingsScreen(
+            session = session,
+            onBack = { showSettings = false },
+            onConfigureNetwork = { showNetwork = true },
+            onSwitchAccount = onSwitchAccount,
+            onLoggedOut = onLoggedOut,
+            onChangeAvatar = {
+                showSettings = false
+                avatarTargetUserId = null
+                showAvatarPicker = true
+            }
+        )
+        return
+    }
 
     if (openRoomId != null) {
         ChatScreen(
@@ -180,6 +197,7 @@ fun HomeShell(
                         showAvatarPicker = true
                     },
                     onSwitchAccount = onSwitchAccount,
+                    onSettings = { showSettings = true },
                     onLoggedOut = onLoggedOut
                 )
             }
@@ -216,11 +234,12 @@ private fun usernameOf(value: String): String =
 @Composable
 private fun RoomListTab(session: Session, avatarStore: AvatarStore, avatarVersion: Int, onOpen: (RoomSummary, String?) -> Unit) {
     val rooms by session.roomService()
-        .getRoomSummariesLive(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
+        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN) })
         .observeAsState(emptyList())
     var meta by remember { mutableStateOf<Map<String, RoomMeta>>(emptyMap()) }
 
-    LaunchedEffect(rooms.size) {
+    val roomIdsKey = remember(rooms) { rooms.map { it.roomId }.sorted().joinToString("|") }
+    LaunchedEffect(roomIdsKey) {
         meta = withContext(Dispatchers.IO) {
             rooms.associate { room ->
                 val joined = runCatching {
@@ -331,7 +350,7 @@ private fun ContactsTab(
     onAvatar: (String) -> Unit,
 ) {
     val rooms by session.roomService()
-        .getRoomSummariesLive(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
+        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN) })
         .observeAsState(emptyList())
     val scope = rememberCoroutineScope()
     val token = session.sessionParams.credentials.accessToken
@@ -351,13 +370,15 @@ private fun ContactsTab(
     }
 
     // 本地双人房推导，作为兜底 + 快速进房的依据
-    LaunchedEffect(rooms.size, refresh) {
+    val roomIdsKey = remember(rooms) { rooms.map { it.roomId }.sorted().joinToString("|") }
+    LaunchedEffect(roomIdsKey, refresh) {
         directRooms = withContext(Dispatchers.IO) {
             rooms.mapNotNull { room ->
+                // 一次查询拿 JOIN+INVITE，避免两次 IO
                 val members = runCatching {
                     session.getRoom(room.roomId)?.membershipService()
                         ?.getRoomMembers(roomMemberQueryParams {
-                            memberships = listOf(Membership.JOIN)
+                            memberships = listOf(Membership.JOIN, Membership.INVITE)
                             excludeSelf = true
                         })
                 }.getOrNull().orEmpty()
@@ -378,7 +399,9 @@ private fun ContactsTab(
                 result.add(Triple(uid, usernameOf(uid), room))
             }
         }
-        result.toList()
+        // 强制按 userId 去重：好友与双人房可能同时贡献同一人，
+        // 重复 key 会让 LazyColumn 抛 IllegalArgumentException 直接闪退。
+        result.distinctBy { it.first }.toList()
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -419,7 +442,7 @@ private fun ContactsTab(
                             color = InkSecondary, style = MaterialTheme.typography.labelSmall
                         )
                     }
-                    TextButton(onClick = { onAvatar(userId) }) { Text("换头像", color = Caramel) }
+                    // 头像取自 Matrix 用户资料，不再本地指定
                 }
             }
             if (entries.isEmpty()) {
@@ -449,7 +472,7 @@ private fun ContactsTab(
 private suspend fun findOrCreateDirectRoom(session: Session, peerId: String): String? = withContext(Dispatchers.IO) {
     // 先找已有双人房
     val summaries = runCatching {
-        session.roomService().getRoomSummaries(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
+        session.roomService().getRoomSummaries(roomSummaryQueryParams { memberships = listOf(Membership.JOIN) })
     }.getOrNull().orEmpty()
     for (room in summaries) {
         // 关键：把 INVITE 也算进来。否则「已邀请但对方未接受」的房间会被当成不存在，
@@ -601,7 +624,7 @@ private fun FriendRequestsDialog(token: String, onDismiss: () -> Unit, onChanged
 @Composable
 private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion: Int, onCreate: () -> Unit, onOpen: (RoomSummary) -> Unit) {
     val rooms by session.roomService()
-        .getRoomSummariesLive(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
+        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN) })
         .observeAsState(emptyList())
     val scope = rememberCoroutineScope()
     var groupRooms by remember { mutableStateOf<List<RoomSummary>>(emptyList()) }
@@ -655,6 +678,7 @@ private fun MeTab(
     onConfigureNetwork: () -> Unit,
     onAvatar: () -> Unit,
     onSwitchAccount: () -> Unit,
+    onSettings: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {
     val network by EasyTierController.state.collectAsState()
@@ -714,6 +738,17 @@ private fun MeTab(
         ) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("切换账号", color = InkPrimary, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                Text("›", color = InkSecondary, style = MaterialTheme.typography.titleLarge)
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onSettings),
+            colors = CardDefaults.cardColors(containerColor = CreamCard),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("设置", color = InkPrimary, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
                 Text("›", color = InkSecondary, style = MaterialTheme.typography.titleLarge)
             }
         }
