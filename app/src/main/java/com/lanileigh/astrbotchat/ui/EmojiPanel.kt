@@ -10,12 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -28,13 +27,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** 表情分组：第 0 页 Emoji，第 1 页颜文字。 */
+/**
+ * 按 QQ/微信习惯分 8 组（对齐 docs/matrix/08 §10.2）。
+ * 用纵向滚动网格，所有表情完整可见，不再横向裁切。
+ */
 private val EMOJI_GROUPS = listOf(
-    "笑脸" to listOf(
+    "常用" to listOf(
+        "😀","😂","🥰","😍","😭","😎","🤔","😅","🙂","😉","😊","😘",
+        "👍","👏","🙏","💪","❤️","✨","🔥","🎉","🌸","🐱","🍀","☀️"
+    ),
+    "表情" to listOf(
         "😀","😃","😄","😁","😆","😅","😂","🤣","😊","😇","🙂","🙃",
         "😉","😌","😍","🥰","😘","😗","😙","😚","😋","😛","😝","😜",
         "🤪","🤨","🧐","🤓","😎","🥳","😏","😒","😞","😔","😟","😕",
-        "🙁","😣","😖","😫","😩","🥺","😢","😭","😤","😠","😡","🤬"
+        "🙁","😣","😖","😫","😩","🥺","😢","😭","😤","😠","😡","🤬",
+        "😱","😨","😰","😥","😓","🤗","🤩","🤭","🥴","😵","🤯","🥶"
     ),
     "手势" to listOf(
         "👍","👎","👌","✌️","🤞","🤟","🤘","🤙","👈","👉","👆","👇",
@@ -44,22 +51,35 @@ private val EMOJI_GROUPS = listOf(
         "❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❣️","💕",
         "💞","💓","💗","💖","💘","💝","💟","♥️","💯","💢","💥","✨"
     ),
-    "自然" to listOf(
-        "🌸","🌺","🌻","🌹","🌷","💐","🍀","🍁","🍂","🌙","☀️","⭐",
-        "🌈","☁️","❄️","🔥","💧","🌊","🐱","🐶","🐰","🦊","🐻","🐼"
+    "动物" to listOf(
+        "🐱","🐶","🐰","🦊","🐻","🐼","🐨","🐯","🦁","🐮","🐷","🐸",
+        "🐵","🐔","🐧","🦄","🐝","🦋","🐢","🐬","🐳","🦈","🐙","🦀"
+    ),
+    "食物" to listOf(
+        "🍎","🍊","🍋","🍉","🍇","🍓","🍑","🥝","🍅","🥑","🌽","🥕",
+        "🍞","🧀","🍔","🍟","🍕","🌮","🍣","🍜","🍲","🍰","🎂","🍦",
+        "☕","🍵","🧋","🍺","🍻","🥂"
+    ),
+    "天气" to listOf(
+        "☀️","🌤️","⛅","🌥️","☁️","🌧️","⛈️","🌩️","❄️","🌨️","🌈","🌦️",
+        "🌙","🌛","🌜","⭐","🌟","✨","⚡","🔥","💧","🌊","🌪️","🌫️"
+    ),
+    "符号" to listOf(
+        "❤️","✳️","✴️","❇️","💠","🔱","⚜️","♻️","✅","❌","❗","❓",
+        "💤","💫","💥","💯","🔔","🎵","🎶","🏳️","🏁","🚩","🎯","🔒"
     ),
 )
 
-private val KAOMOJI = listOf(
-    "(◕‿◕)", "(¬‿¬)", "(｡◕‿◕｡)", "ヾ(◍°∇°◍)ﾉﾞ", "(つ﹏⊂)", "（｀・ω・´）",
-    "(=^･ω･^=)", "(￣ω￣)", "owo", "qwq", "QAQ", "Orz", "╮(╯▽╰)╭", "¯\\_(ツ)_/¯",
-    "(ง °ل͜ °)ง", "(っ˘ω˘ς)", "(*/ω＼*)", "ヽ(°∀°)ﾉ", "(๑´ㅂ`๑)", "(◕ᴗ◕✿)",
-    "ლ(´ڡ`ლ)", "(๑>ᴗ<๑)", "ฅ(＾・ω・＾)ฅ", "(｀∇´)ψ"
+private val KAOMOJI_GROUPS = listOf(
+    "开心" to listOf("(๑•̀ㅂ•́)و✧", "(*^▽^*)", "(≧▽≦)", "ヽ(✿ﾟ▽ﾟ)ノ", "(◕‿◕)", "(*'s excited* )"),
+    "难过" to listOf("(｡•́︿•̀｡)", "(╥﹏╥)", "(´;ω;`)", "(っ˘̩╭╮˘̩)っ", "(つ﹏⊂)", "QAQ"),
+    "生气" to listOf("(╬▔皿▔)╯", "(＃`Д´)", "ヽ(｀⌒´メ)ノ", "(ง °ل͜ °)ง", "😠", "qwq"),
+    "害羞" to listOf("(*/ω＼*)", "(⁄ ⁄•⁄ω⁄•⁄ ⁄)", "(๑////๑)", "(◕ᴗ◕✿)", "(๑>ᴗ<๑)", "ฅ(＾・ω・＾)ฅ"),
+    "无语" to listOf("(・_・;)", "(ーー;)", "(￣▽￣)*", "(-_-;)", "¯\\_(ツ)_/¯", "Orz"),
+    "可爱" to listOf("(=^･ω･^=)", "(￣ω￣)", "owo", "qwq", "ლ(´ڡ`ლ)", "(っ˘ω˘ς)"),
 )
 
-/**
- * 表情面板：底部弹出，点表情回调 [onPick] 插入输入框。
- */
+/** 表情面板：底部弹出，点表情回调 [onPick] 插入输入框。 */
 @Composable
 fun EmojiPanel(
     modifier: Modifier = Modifier,
@@ -84,54 +104,57 @@ fun EmojiPanel(
             }
         }
 
-        HorizontalPager(state = pagerState, modifier = Modifier.height(240.dp)) { page ->
+        HorizontalPager(state = pagerState, modifier = Modifier.height(260.dp)) { page ->
             if (page == 0) {
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                // 每个分组一个可纵向滚动的网格，8 列完整铺开，不再横向裁切
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(8),
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                ) {
                     EMOJI_GROUPS.forEach { (group, emojis) ->
-                        Text(
-                            group,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = InkSecondary,
-                            modifier = Modifier.padding(start = 6.dp, top = 4.dp)
-                        )
-                        LazyHorizontalGrid(
-                            rows = GridCells.Fixed(2),
-                            modifier = Modifier.fillMaxWidth().height(56.dp),
-                            contentPadding = PaddingValues(2.dp)
-                        ) {
-                            items(emojis) { emoji ->
-                                Box(
-                                    Modifier
-                                        .padding(2.dp)
-                                        .clickable { onPick(emoji) }
-                                        .padding(6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(emoji, style = MaterialTheme.typography.titleLarge)
-                                }
-                            }
+                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(8) }) {
+                            Text(
+                                group,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkSecondary,
+                                modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp)
+                            )
+                        }
+                        items(emojis.size) { i ->
+                            EmojiCell(emojis[i], onPick)
                         }
                     }
                 }
             } else {
-                androidx.compose.foundation.lazy.LazyColumn(
+                LazyColumn(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(8.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    val rows = KAOMOJI.chunked(4)
-                    items(rows.size) { index ->
-                        val row = rows[index]
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            row.forEach { kaomoji ->
-                                Box(
-                                    Modifier
-                                        .weight(1f)
-                                        .clickable { onPick(kaomoji) }
-                                        .padding(vertical = 8.dp, horizontal = 2.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(kaomoji, style = MaterialTheme.typography.bodyMedium, color = InkPrimary)
+                    KAOMOJI_GROUPS.forEach { (group, items) ->
+                        item {
+                            Text(
+                                group,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkSecondary,
+                                modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+                            )
+                        }
+                        items(items.chunked(2).size) { idx ->
+                            val row = items.chunked(2)[idx]
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                row.forEach { k ->
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .clickable { onPick(k) }
+                                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(k, style = MaterialTheme.typography.bodyMedium, color = InkPrimary)
+                                    }
                                 }
+                                if (row.size == 1) Spacer1(Modifier.weight(1f))
                             }
                         }
                     }
@@ -139,4 +162,21 @@ fun EmojiPanel(
             }
         }
     }
+}
+
+@Composable
+private fun EmojiCell(emoji: String, onPick: (String) -> Unit) {
+    Box(
+        Modifier
+            .height(44.dp)
+            .clickable { onPick(emoji) },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(emoji, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun Spacer1(modifier: Modifier) {
+    Box(modifier)
 }

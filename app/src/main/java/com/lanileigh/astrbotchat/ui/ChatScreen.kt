@@ -96,6 +96,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
     var events by remember { mutableStateOf<List<TimelineEvent>>(emptyList()) }
     var input by remember { mutableStateOf("") }
     var showEmoji by remember { mutableStateOf(false) }
+    var showPlusMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingRecall by remember { mutableStateOf<TimelineEvent?>(null) }
     var showRecallEdit by remember { mutableStateOf(false) }
@@ -255,6 +256,30 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 }
             }
 
+        if (showPlusMenu) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(CreamCard)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
+            ) {
+                Column(
+                    modifier = Modifier.clickable {
+                        showPlusMenu = false
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        Modifier.size(52.dp).background(MilkTea, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) { PictureIcon(tint = InkPrimary) }
+                    Spacer(Modifier.height(4.dp))
+                    Text("图片", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
+                }
+            }
+        }
         if (showEmoji) {
             EmojiPanel(onPick = { emoji -> input += emoji })
         }
@@ -268,14 +293,18 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
             ) {
                 IconButton(
                     onClick = {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        showPlusMenu = !showPlusMenu
+                        showEmoji = false
                     },
                     modifier = Modifier.size(42.dp)
                 ) {
-                    PictureIcon(tint = Caramel)
+                    PlusIcon(tint = Caramel)
                 }
                 IconButton(
-                    onClick = { showEmoji = !showEmoji },
+                    onClick = {
+                        showEmoji = !showEmoji
+                        showPlusMenu = false
+                    },
                     modifier = Modifier.size(42.dp)
                 ) {
                     SmileIcon(tint = Caramel)
@@ -437,12 +466,11 @@ private fun MessageBubble(
         if (mine) {
             Spacer(Modifier.weight(1f))
         } else {
-            AvatarImage(
+            MatrixAvatar(
+                session = session,
+                userId = event.senderInfo.userId,
                 name = senderName,
-                seed = event.senderInfo.userId,
-                size = 38.dp,
-                descriptor = avatarStore.contact(event.senderInfo.userId)
-                    ?: guessAvatarForUser(event.senderInfo.userId)
+                size = 38.dp
             )
             Spacer(Modifier.width(8.dp))
         }
@@ -503,12 +531,11 @@ private fun MessageBubble(
 
         if (mine) {
             Spacer(Modifier.width(8.dp))
-            AvatarImage(
+            MatrixAvatar(
+                session = session,
+                userId = session.myUserId,
                 name = myDisplayName,
-                seed = session.myUserId,
-                size = 38.dp,
-                descriptor = avatarStore.self(),
-                isSelf = true
+                size = 38.dp
             )
         } else {
             Spacer(Modifier.weight(1f))

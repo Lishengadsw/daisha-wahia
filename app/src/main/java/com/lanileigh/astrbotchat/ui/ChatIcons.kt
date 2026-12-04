@@ -65,3 +65,22 @@ fun SmileIcon(modifier: Modifier = Modifier, tint: Color = Caramel) {
         drawPath(path = smile, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
     }
 }
+
+/** 输入框左侧的「+」号，点击展开二级菜单（QQ/微信式）。 */
+@Composable
+fun PlusIcon(modifier: Modifier = Modifier, tint: Color = Caramel) {
+    Canvas(modifier.size(24.dp)) {
+        val w = size.width
+        val stroke = w * 0.10f
+        val r = w * 0.42f
+        drawCircle(center = Offset(w / 2f, w / 2f), radius = r, color = tint, style = Stroke(width = stroke))
+        drawLine(
+            color = tint, strokeWidth = stroke, cap = StrokeCap.Round,
+            start = Offset(w * 0.32f, w / 2f), end = Offset(w * 0.68f, w / 2f)
+        )
+        drawLine(
+            color = tint, strokeWidth = stroke, cap = StrokeCap.Round,
+            start = Offset(w / 2f, w * 0.32f), end = Offset(w / 2f, w * 0.68f)
+        )
+    }
+}

@@ -223,19 +223,27 @@ private fun RoomListTab(session: Session, avatarStore: AvatarStore, avatarVersio
     LaunchedEffect(rooms.size) {
         meta = withContext(Dispatchers.IO) {
             rooms.associate { room ->
-                val members = runCatching {
+                val joined = runCatching {
                     session.getRoom(room.roomId)?.membershipService()
                         ?.getRoomMembers(roomMemberQueryParams {
                             memberships = listOf(Membership.JOIN)
                             excludeSelf = true
                         })
                 }.getOrNull().orEmpty()
+                // 对方还未接受邀请时，也要能从 INVITE 里取到名字，标题才不会变成空房/房号
+                val invited = runCatching {
+                    session.getRoom(room.roomId)?.membershipService()
+                        ?.getRoomMembers(roomMemberQueryParams {
+                            memberships = listOf(Membership.INVITE)
+                            excludeSelf = true
+                        })
+                }.getOrNull().orEmpty()
                 val count = runCatching {
                     session.getRoom(room.roomId)?.membershipService()?.getNumberOfJoinedMembers()
-                }.getOrNull() ?: (members.size + 1)
+                }.getOrNull() ?: (joined.size + 1)
                 room.roomId to RoomMeta(
                     isGroup = count > 2,
-                    peerName = members.firstOrNull()?.userId
+                    peerName = (joined + invited).firstOrNull()?.userId
                 )
             }
         }
@@ -397,11 +405,11 @@ private fun ContactsTab(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AvatarImage(
+                    MatrixAvatar(
+                        session = session,
+                        userId = userId,
                         name = usernameOf(name),
-                        seed = userId,
-                        size = 46.dp,
-                        descriptor = avatarStore.contact(userId) ?: guessAvatarForUser(userId)
+                        size = 46.dp
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -444,10 +452,12 @@ private suspend fun findOrCreateDirectRoom(session: Session, peerId: String): St
         session.roomService().getRoomSummaries(roomSummaryQueryParams { memberships = Membership.activeMemberships() })
     }.getOrNull().orEmpty()
     for (room in summaries) {
+        // 关键：把 INVITE 也算进来。否则「已邀请但对方未接受」的房间会被当成不存在，
+        // 每次点好友都新建一个房，导致会话列表出现多个同名人私聊。
         val members = runCatching {
             session.getRoom(room.roomId)?.membershipService()
                 ?.getRoomMembers(roomMemberQueryParams {
-                    memberships = listOf(Membership.JOIN)
+                    memberships = listOf(Membership.JOIN, Membership.INVITE)
                     excludeSelf = true
                 })
         }.getOrNull().orEmpty()
@@ -486,7 +496,7 @@ private fun AddFriendDialog(token: String, myUserId: String, onDismiss: () -> Un
                     OutlinedTextField(
                         input, { input = it },
                         label = { Text("对方用户名") },
-                        placeholder = { Text("tester2") },
+                        placeholder = { Text("username") },
                         modifier = Modifier.fillMaxWidth(), singleLine = true
                     )
                     Text("提示：输入用户名即可，系统会自动补全服务器地址。", color = InkSecondary, style = MaterialTheme.typography.labelSmall)
@@ -735,7 +745,7 @@ private fun CreateRoomDialog(session: Session, onDismiss: () -> Unit) {
                 OutlinedTextField(
                     invites, { invites = it },
                     label = { Text("邀请谁（每行一个 user id）") },
-                    placeholder = { Text("@tester2:daisha-matrix.duckdns.org") },
+                    placeholder = { Text("@username:your-server") },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3
                 )
