@@ -95,7 +95,7 @@ import androidx.compose.foundation.Canvas
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Unit) {
+fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean = false, onBack: () -> Unit) {
     var events by remember { mutableStateOf<List<TimelineEvent>>(emptyList()) }
     var input by remember { mutableStateOf("") }
     var showEmoji by remember { mutableStateOf(false) }
@@ -223,7 +223,8 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 },
                 actions = {
                     TextButton(onClick = { showRoomInfo = true }) {
-                        Text("群信息", color = Caramel)
+                        // 私聊不能叫"群信息"——这里按会话类型给不同文案
+                        Text(if (isGroup) "群信息" else "聊天信息", color = Caramel)
                     }
                     TextButton(onClick = { showBackgroundPicker = true }) {
                         Text("背景", color = Caramel)

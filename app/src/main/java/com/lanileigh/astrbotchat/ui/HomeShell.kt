@@ -135,6 +135,8 @@ fun HomeShell(
             session = session,
             roomId = openRoomId!!,
             title = openRoomTitle,
+            // 群聊判定复用同一套规则，避免私聊里出现"群信息"
+            isGroup = session.getRoom(openRoomId!!)?.roomSummary()?.let { isGroupRoom(it) } == true,
             onBack = { openRoomId = null }
         )
         return
@@ -614,10 +616,6 @@ private fun ContactsTab(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(usernameOf(name), color = InkPrimary, fontWeight = FontWeight.Medium)
-                        Text(
-                            if (room != null) "点击进入聊天" else "点击发起聊天",
-                            color = InkSecondary, style = MaterialTheme.typography.labelSmall
-                        )
                     }
                     // 头像取自 Matrix 用户资料，不再本地指定
                 }
@@ -638,8 +636,6 @@ private fun ContactsTab(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(usernameOf(name), color = InkPrimary, fontWeight = FontWeight.Medium)
-                            Text("来自会话，未添加好友", color = InkSecondary,
-                                style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -673,9 +669,20 @@ private suspend fun findOrCreateDirectRoom(session: Session, peerId: String): St
     val summaries = runCatching {
         session.roomService().getRoomSummaries(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
     }.getOrNull().orEmpty()
+    // 第一优先：SDK 标记为 direct 且对方正是此人的房间（最准确）
+    summaries.firstOrNull { it.isDirect && it.directUserId == peerId }?.let { room ->
+        if (room.membership == Membership.INVITE) runCatching { session.roomService().joinRoom(room.roomId) }
+        return@withContext room.roomId
+    }
+
     for (room in summaries) {
-        // 关键：把 INVITE 也算进来。否则「已邀请但对方未接受」的房间会被当成不存在，
-        // 每次点好友都新建一个房，导致会话列表出现多个同名人私聊。
+        // 群聊必然有 m.room.name，私聊不会命名 —— 必须排除，
+        // 否则懒加载成员时 3 人群可能只返回 1 个成员，被误判成私聊房（点私聊进群的根因）。
+        if (room.name.isNotBlank()) continue
+        if (room.isDirect) continue
+        // 2 人房才可能是私聊；成员数不准时再退一步核对具体成员
+        val joined = room.joinedMembersCount ?: 0
+        if (joined > 2) continue
         val members = runCatching {
             session.getRoom(room.roomId)?.membershipService()
                 ?.getRoomMembers(roomMemberQueryParams {
@@ -684,7 +691,6 @@ private suspend fun findOrCreateDirectRoom(session: Session, peerId: String): St
                 })
         }.getOrNull().orEmpty()
         if (members.size == 1 && members.first().userId == peerId) {
-            // 若是对方邀请我但尚未加入的房间，先 join 再进，否则发消息会失败
             if (room.membership == Membership.INVITE) {
                 runCatching { session.roomService().joinRoom(room.roomId) }
             }
