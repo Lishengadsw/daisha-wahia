@@ -81,8 +81,11 @@ class EasyTierVpnService : VpnService() {
             .setMtu(1420)
             .addAddress(ip, prefix)
 
-        // 不把本应用排除在外：App 自己也要通过隧道访问 homeserver。
-        // EasyTier 连接远端节点用的是公网地址，不在代理网段内，因此不会形成回环。
+        // 显式把本应用纳入隧道：Android 7 上 VpnService 默认让宿主进程的流量绕过 VPN，
+        // 导致 App 内 HTTP 请求到不了 homeserver（实测 connect timed out，而 shell 层正常）。
+        // EasyTier 连接远端节点用公网地址，不在代理网段内，因此不会形成回环。
+        runCatching { builder.addAllowedApplication(packageName) }
+            .onFailure { Log.w(TAG, "addAllowedApplication 失败: ${it.message}") }
 
         var routeCount = 0
         cidrs.distinct().forEach { cidr ->

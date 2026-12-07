@@ -1,6 +1,10 @@
 # 版本记录
 
-## v0.12.10 — 刷新机制系统性修复（当前版本）
+## v0.12.11 — Android 7 VPN 自身流量修复（当前版本）
+
+- VpnService 加 addAllowedApplication，修复 ZUK 等 Android 7 设备 App 无法访问 homeserver 的问题。
+
+## v0.12.10 — 刷新机制系统性修复
 
 - 未读红点已读即消；幽灵房清理时序修复；群聊判断改用 isDirect；改用 OkHttp 查服务端房间。
 

@@ -1,24 +1,17 @@
-# 黛莎·瓦希娅 v0.12.10
+# 黛莎·瓦希娅 v0.12.11
 
-系统性修复「刷新/状态不同步」类问题。
+修复 Android 7 设备（ZUK Z2）上 App 无法访问 homeserver 的问题 —— 这是近期"消息不刷新、状态不更新"的真正根源。
 
-## 修复
-- **未读红点不消失**：进入聊天页、收到新消息、离开聊天页时都会调用 `readService().markAsRead()`
-  发已读回执与已读标记，会话列表的 notificationCount 随 SDK LiveData 自动归零。
-  （此前只显示红点，从未标记已读。）
-- **幽灵空房间清理不生效**：清理逻辑原先只依赖 token，在房间列表还是空的时候就跑完了。
-  改为依赖 rooms，列表加载后再比对；并改用 OkHttp 查询服务端 joined_rooms
-  （HttpURLConnection 在 EasyTier 隧道下会长时间挂起）。
-- **群名显示成对方用户名**：群聊判断原先用 joinedMembersCount>2，SDK 成员列表 lazy 加载时
-  3 人房会报 2 人导致误判。改用 SDK 最稳定的 isDirect 字段。
-- 成员数不足 2 时副标题显示「群聊」，避免「1 位成员」误导。
+## 根因与修复
+- Android 7 的 VpnService 默认让**宿主进程自身流量绕过 VPN**。App 与 EasyTier 在同一进程，
+  导致 App 内的 Matrix 同步与 HTTP 请求到不了 homeserver（实测 OkHttp `connect timed out`，
+  而 shell 层 ping / TCP 完全正常，服务端 curl 也返回 200）。
+- 修复：VpnService 建立时 `addAllowedApplication(packageName)`，显式把本应用纳入隧道。
+  EasyTier 连远端用公网地址不在代理网段内，不会回环。
+- 验证：修复前荣耀机发消息 ZUK 45 秒收不到；修复后 20 秒内收到，且幽灵空房间被自动清理。
 
-## 架构原则（本次确立）
-- 显示数据一律来自 SDK LiveData / Flow，做法是**让数据源正确**，而不是在 UI 层加本地过滤状态。
-- 需要持久化的用户偏好（置顶/免打扰/主动退出）才用本地存储 + 版本号触发重算。
-
-## 验证
-- ZUK：未读红点从「1」进入聊天后消失；两个空房间删除后 3 次重启不复现；群名正确显示 ops-recall-test。
-- 荣耀机：删除/退出正常，3 次重启不复现。
+## 其他
+- 移除诊断日志；群聊成员数预加载保留（用于补齐 joinedMembersCount）。
+- 服务端校验（OkHttp 查询 joined_rooms）在该修复后也能正常工作。
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a）。

@@ -776,6 +776,7 @@ private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion:
     val homeserver = session.sessionParams.homeServerUrl ?: ""
     // 预加载成员列表：SDK 默认 lazy loading，joinedMembersCount 可能不准（3人房显示2人），
     // 导致群聊判断错误。启动时补全，LiveData 更新后自动重算。
+    // 预加载成员补齐 joinedMembersCount（SDK 默认 lazy loading 会偏小）
     LaunchedEffect(rooms.size) {
         withContext(Dispatchers.IO) {
             rooms.filter { it.membership == Membership.JOIN }.forEach { r ->
