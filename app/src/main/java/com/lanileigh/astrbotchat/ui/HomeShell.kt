@@ -225,8 +225,6 @@ fun HomeShell(
     }
 }
 
-private data class RoomMeta(val isGroup: Boolean, val peerName: String?)
-
 /** 私聊标题用 Matrix 用户名（@ 之前、: 之前的部分），不用带 emoji 的显示名。 */
 private fun usernameOf(value: String): String =
     value.substringBefore(':').removePrefix("@").ifBlank { value }
@@ -236,38 +234,7 @@ private fun RoomListTab(session: Session, avatarStore: AvatarStore, avatarVersio
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
         .observeAsState(emptyList())
-    var meta by remember { mutableStateOf<Map<String, RoomMeta>>(emptyMap()) }
     val scope = rememberCoroutineScope()
-
-    val roomIdsKey = remember(rooms) { rooms.map { it.roomId }.sorted().joinToString("|") }
-    LaunchedEffect(roomIdsKey) {
-        meta = withContext(Dispatchers.IO) {
-            rooms.associate { room ->
-                val joined = runCatching {
-                    session.getRoom(room.roomId)?.membershipService()
-                        ?.getRoomMembers(roomMemberQueryParams {
-                            memberships = listOf(Membership.JOIN)
-                            excludeSelf = true
-                        })
-                }.getOrNull().orEmpty()
-                // 对方还未接受邀请时，也要能从 INVITE 里取到名字，标题才不会变成空房/房号
-                val invited = runCatching {
-                    session.getRoom(room.roomId)?.membershipService()
-                        ?.getRoomMembers(roomMemberQueryParams {
-                            memberships = listOf(Membership.INVITE)
-                            excludeSelf = true
-                        })
-                }.getOrNull().orEmpty()
-                val count = runCatching {
-                    session.getRoom(room.roomId)?.membershipService()?.getNumberOfJoinedMembers()
-                }.getOrNull() ?: (joined.size + 1)
-                room.roomId to RoomMeta(
-                    isGroup = count > 2,
-                    peerName = (joined + invited).firstOrNull()?.userId
-                )
-            }
-        }
-    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -275,12 +242,13 @@ private fun RoomListTab(session: Session, avatarStore: AvatarStore, avatarVersio
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(rooms, key = { it.roomId }) { room ->
-            val m = meta[room.roomId]
             val isInvite = room.membership == Membership.INVITE
+            // RoomSummary 的 these 字段由 SDK 同步维护，直接用，无需异步查成员（消除闪烁）
+            val peerId = if (room.isDirect) room.directUserId else room.otherMemberIds.singleOrNull()
             RoomRow(
                 room, avatarStore,
-                isGroup = m?.isGroup ?: !room.isDirect,
-                peerName = m?.peerName,
+                isGroup = !room.isDirect && (room.joinedMembersCount ?: 0) > 2,
+                peerName = peerId,
                 isInvite = isInvite,
                 onAccept = {
                     scope.launch {
@@ -297,7 +265,7 @@ private fun RoomListTab(session: Session, avatarStore: AvatarStore, avatarVersio
                     }
                 }
             ) {
-                if (!isInvite) onOpen(room, m?.peerName)
+                if (!isInvite) onOpen(room, peerId)
             }
         }
         if (rooms.isEmpty()) {
@@ -377,6 +345,13 @@ private fun RoomRow(
     }
 }
 
+/** 好友列表进程内缓存：进页面先用缓存立即渲染，后台再静默刷新，避免每次都等网络。 */
+private object FriendCache {
+    var token: String = ""
+    var friends: List<FriendsApi.Friend> = emptyList()
+    var loadedAt: Long = 0L
+}
+
 @Composable
 private fun ContactsTab(
     session: Session,
@@ -392,38 +367,35 @@ private fun ContactsTab(
     val scope = rememberCoroutineScope()
     val token = session.sessionParams.credentials.accessToken
 
-    var friends by remember { mutableStateOf<List<FriendsApi.Friend>>(emptyList()) }
-    var friendsLoaded by remember { mutableStateOf(false) }
-    var directRooms by remember { mutableStateOf<List<Pair<RoomSummary, String>>>(emptyList()) }
+    // 先用缓存立即渲染，不等网络
+    var friends by remember {
+        mutableStateOf(if (FriendCache.token == token) FriendCache.friends else emptyList())
+    }
+    var friendsLoaded by remember { mutableStateOf(FriendCache.token == token && FriendCache.loadedAt > 0) }
     var showAdd by remember { mutableStateOf(false) }
     var showRequests by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
 
     // 服务端好友列表（API 失败时静默回退到双人房推导）
     LaunchedEffect(token, refresh) {
-        friendsLoaded = false
+        // 后台静默刷新，不把 friendsLoaded 置回 false，避免标签闪烁
         when (val r = FriendsApi.list(token)) {
-            is FriendsApi.Result.Ok -> friends = r.data
-            is FriendsApi.Result.Failed -> friends = emptyList()
+            is FriendsApi.Result.Ok -> {
+                friends = r.data
+                FriendCache.token = token
+                FriendCache.friends = r.data
+                FriendCache.loadedAt = System.currentTimeMillis()
+            }
+            is FriendsApi.Result.Failed -> Unit  // 失败时保留缓存，不闪空
         }
         friendsLoaded = true
     }
 
-    // 本地双人房推导，作为兜底 + 快速进房的依据
-    val roomIdsKey = remember(rooms) { rooms.map { it.roomId }.sorted().joinToString("|") }
-    LaunchedEffect(roomIdsKey, refresh) {
-        directRooms = withContext(Dispatchers.IO) {
-            rooms.mapNotNull { room ->
-                // 一次查询拿 JOIN+INVITE，避免两次 IO
-                val members = runCatching {
-                    session.getRoom(room.roomId)?.membershipService()
-                        ?.getRoomMembers(roomMemberQueryParams {
-                            memberships = listOf(Membership.JOIN, Membership.INVITE)
-                            excludeSelf = true
-                        })
-                }.getOrNull().orEmpty()
-                if (members.size == 1) room to members.first().userId else null
-            }
+    // 本地双人房推导：RoomSummary 字段由 SDK 同步维护，直接读，无需异步 IO
+    val directRooms = remember(rooms) {
+        rooms.mapNotNull { room ->
+            val peer = if (room.isDirect) room.directUserId else room.otherMemberIds.singleOrNull()
+            peer?.let { room to it }
         }
     }
 
