@@ -2,6 +2,7 @@ package com.lanileigh.astrbotchat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,6 +57,7 @@ import androidx.compose.runtime.livedata.observeAsState
 import com.lanileigh.astrbotchat.BuildConfig
 import com.lanileigh.astrbotchat.net.FriendsApi
 import com.lanileigh.astrbotchat.settings.AvatarStore
+import com.lanileigh.astrbotchat.settings.RoomPrefsStore
 import com.lanileigh.astrbotchat.easytier.EasyTierController
 import com.lanileigh.astrbotchat.easytier.EasyTierState
 import com.lanileigh.astrbotchat.easytier.EasyTierStore
@@ -255,11 +258,16 @@ private fun RoomListTab(
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
         .observeAsState(emptyList())
     val scope = rememberCoroutineScope()
+    val roomPrefs = remember { RoomPrefsStore(context) }
+    var prefsVersion by remember { mutableStateOf(0) }
+    var menuRoom by remember { mutableStateOf<RoomSummary?>(null) }
     // 消息列表只显示已加入的房间。Matrix 房间邀请不作为消息展示——
     // 好友邀请统一走联系人页的「好友请求」（服务端好友 API，稳定可靠）。
     // 这样也彻底避免 SDK 本地残留 INVITE 变成幽灵邀请卡列表。
-    val visibleRooms = remember(rooms) {
+    val visibleRooms = remember(rooms, prefsVersion) {
         rooms.filter { it.membership == Membership.JOIN }
+            .sortedWith(compareByDescending<RoomSummary> { roomPrefs.isPinned(it.roomId) }
+                .thenByDescending { it.latestPreviewableEvent?.root?.originServerTs ?: 0L })
     }
 
     LazyColumn(
@@ -274,6 +282,10 @@ private fun RoomListTab(
                 room, avatarStore,
                 isGroup = !room.isDirect && (room.joinedMembersCount ?: 0) > 2,
                 peerName = peerId,
+                pinned = roomPrefs.isPinned(room.roomId),
+                muted = roomPrefs.isMuted(room.roomId),
+                unread = room.notificationCount,
+                onLongClick = { menuRoom = room },
             ) {
                 onOpen(room, peerId)
             }
@@ -288,20 +300,55 @@ private fun RoomListTab(
             }
         }
     }
+
+    menuRoom?.let { room ->
+        AlertDialog(
+            onDismissRequest = { menuRoom = null },
+            title = { Text("会话操作", color = InkPrimary) },
+            text = {
+                Column {
+                    TextButton(onClick = {
+                        val v = !roomPrefs.isPinned(room.roomId)
+                        roomPrefs.setPinned(room.roomId, v)
+                        prefsVersion++
+                        menuRoom = null
+                        showToast(context, if (v) "已置顶" else "已取消置顶")
+                    }) { Text(if (roomPrefs.isPinned(room.roomId)) "取消置顶" else "置顶会话", color = Caramel) }
+                    TextButton(onClick = {
+                        val v = !roomPrefs.isMuted(room.roomId)
+                        roomPrefs.setMuted(room.roomId, v)
+                        prefsVersion++
+                        menuRoom = null
+                        showToast(context, if (v) "已免打扰" else "已取消免打扰")
+                    }) { Text(if (roomPrefs.isMuted(room.roomId)) "取消免打扰" else "免打扰", color = Caramel) }
+                    TextButton(onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(room.roomId) } }
+                            menuRoom = null
+                            showToast(context, "已退出会话")
+                        }
+                    }) { Text("退出会话", color = Danger) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { menuRoom = null }) { Text("关闭") } }
+        )
+    }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun RoomRow(
     room: RoomSummary,
     avatarStore: AvatarStore,
     isGroup: Boolean,
     peerName: String? = null,
-    isInvite: Boolean = false,
-    onAccept: () -> Unit = {},
-    onReject: () -> Unit = {},
+    pinned: Boolean = false,
+    muted: Boolean = false,
+    unread: Int = 0,
+    onLongClick: () -> Unit = {},
     onClick: () -> Unit,
 ) {
-    val preview = if (isInvite) "邀请你加入聊天" else room.latestPreviewableEvent?.root?.getClearContent()?.get("body") as? String
+    val preview = room.latestPreviewableEvent?.root?.getClearContent()?.get("body") as? String
     val timestamp = room.latestPreviewableEvent?.root?.originServerTs
     val timeText = timestamp?.let { formatClock(it) }
     val roomName = room.displayName ?: room.roomId
@@ -310,7 +357,7 @@ private fun RoomRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -326,30 +373,42 @@ private fun RoomRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                color = InkPrimary,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (pinned) Text("置顶 ", color = Caramel, style = MaterialTheme.typography.labelSmall)
+                Text(
+                    title,
+                    color = InkPrimary,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 preview?.takeIf { it.isNotBlank() } ?: "还没有消息",
-                color = if (isInvite) Caramel else InkSecondary,
+                color = InkSecondary,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (isInvite) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onReject) { Text("拒绝", color = InkSecondary) }
-                TextButton(onClick = onAccept) { Text("接受", color = Caramel) }
-            }
-        } else if (timeText != null) {
-            // 微信式：最后一条消息时间显示在右侧顶部，小字灰色
-            Box(Modifier.align(Alignment.Top)) {
+        Column(horizontalAlignment = Alignment.End) {
+            if (timeText != null) {
                 Text(timeText, color = InkSecondary, style = MaterialTheme.typography.labelSmall)
+            }
+            Spacer(Modifier.height(6.dp))
+            if (unread > 0 && !muted) {
+                Box(
+                    Modifier.size(18.dp).background(Caramel, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (unread > 99) "99+" else unread.toString(),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            } else if (muted && unread > 0) {
+                Box(Modifier.size(8.dp).background(InkSecondary, CircleShape))
             }
         }
     }

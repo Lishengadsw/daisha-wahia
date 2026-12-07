@@ -1,5 +1,7 @@
 package com.lanileigh.astrbotchat.ui
 
+import androidx.compose.runtime.mutableStateListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,9 +85,10 @@ private val KAOMOJI_GROUPS = listOf(
 @Composable
 fun EmojiPanel(
     modifier: Modifier = Modifier,
+    recent: List<String> = emptyList(),
     onPick: (String) -> Unit,
 ) {
-    val pages = listOf("Emoji", "颜文字")
+    val pages = listOf("Emoji", "颜文字", "收藏")
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
 
@@ -124,6 +127,21 @@ fun EmojiPanel(
                         items(emojis.size) { i ->
                             EmojiCell(emojis[i], onPick)
                         }
+                    }
+                }
+            } else if (page == 2) {
+                // 收藏：最近使用过的 emoji / 颜文字
+                if (recent.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                        Text("用过的表情会出现在这里", color = InkSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(6),
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(6.dp)
+                    ) {
+                        items(recent.size) { i -> EmojiCell(recent[i], onPick) }
                     }
                 }
             } else {

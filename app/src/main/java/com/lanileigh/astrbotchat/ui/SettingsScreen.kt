@@ -29,6 +29,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,8 +59,14 @@ fun SettingsScreen(
 ) {
     BackHandler { onBack() }
     val network by com.lanileigh.astrbotchat.easytier.EasyTierController.state.collectAsState()
-    var dialog by remember { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    var dialog by remember { mutableStateOf<String?>(null) }
+    var cacheSize by remember { mutableStateOf("计算中…") }
+    fun refreshCacheSize() {
+        val bytes = (context.cacheDir.walkTopDown().filter { it.isFile }.map { it.length() }.sum())
+        cacheSize = if (bytes < 1024 * 1024) "${bytes / 1024} KB" else "${bytes / (1024 * 1024)} MB"
+    }
+    LaunchedEffect(Unit) { refreshCacheSize() }
     val avatarStore = remember { com.lanileigh.astrbotchat.settings.AvatarStore(context) }
     val bgStore = remember { com.lanileigh.astrbotchat.settings.ChatBackgroundStore(context) }
     val displayName = remember(session.myUserId) {
@@ -123,7 +130,8 @@ fun SettingsScreen(
             }
             // 存储
             SettingsGroup("存储") {
-                SettingsRow("清理图片缓存", "释放本地空间") { dialog = "clearcache" }
+                SettingsRow("缓存占用", cacheSize) { dialog = "clearcache" }
+                SettingsRow("导出日志", "分享给开发者排查") { dialog = "exportlog" }
                 SettingsRow("背景与头像", "本地保存") { dialog = "storage" }
             }
             // 人格
@@ -145,7 +153,25 @@ fun SettingsScreen(
             title = { Text(dialogTitle(key), color = InkPrimary) },
             text = { Text(dialogBody(key, session, context), color = InkSecondary, style = MaterialTheme.typography.bodySmall) },
             confirmButton = { TextButton(onClick = {
-                if (key == "clearcache") runCatching { context.cacheDir.deleteRecursively() }
+                if (key == "clearcache") {
+                    runCatching { context.cacheDir.deleteRecursively() }
+                    refreshCacheSize()
+                }
+                if (key == "exportlog") {
+                    runCatching {
+                        val log = Runtime.getRuntime().exec("logcat -d -t 500").inputStream.bufferedReader().readText()
+                        val file = java.io.File(context.cacheDir, "daisha-log.txt")
+                        file.writeText(log)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            context, "${context.packageName}.fileprovider", file)
+                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(android.content.Intent.createChooser(intent, "导出日志"))
+                    }
+                }
                 dialog = null
             }) { Text("确定", color = Caramel) } }
         )
@@ -194,6 +220,7 @@ private fun dialogTitle(key: String) = when (key) {
     "storage" -> "本地存储"
     "persona" -> "人格注册表"
     "version" -> "版本"
+    "exportlog" -> "导出日志"
     "help" -> "使用说明"
     else -> "设置"
 }
@@ -210,6 +237,7 @@ private fun dialogBody(key: String, session: Session, context: android.content.C
     "storage" -> "聊天背景与自定义头像保存在 App 私有目录，退出登录不会删除。"
     "persona" -> "人格账号与注册表由服务端 AstrBot 维护，App 通过 Matrix 房间看到她们。"
     "version" -> "黛莎·瓦希娅 ${BuildConfig.VERSION_NAME}\nKotlin + Compose + Matrix SDK2 + EasyTier"
+    "exportlog" -> "将最近 500 条运行日志导出并通过系统分享发送，便于排查问题。日志可能包含网络地址，不含聊天内容。"
     "help" -> "首次启动同意 VPN 授权后自动连入黛莎网络；用邀请码注册或登录已有账号；在联系人里添加好友开始聊天。"
     else -> ""
 }

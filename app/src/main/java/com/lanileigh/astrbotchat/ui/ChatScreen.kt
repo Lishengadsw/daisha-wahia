@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -58,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -103,9 +106,22 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
     var showRecallEdit by remember { mutableStateOf(false) }
     var recallingText by remember { mutableStateOf("") }
     var uploading by remember { mutableStateOf(false) }
+    var pendingImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val emojiRecents = remember {
+        val prefs = context.getSharedPreferences("emoji_recent", android.content.Context.MODE_PRIVATE)
+        mutableStateListOf<String>().apply {
+            addAll(prefs.getString("list", "")?.split("|||")?.filter { it.isNotBlank() }?.take(30).orEmpty())
+        }
+    }
+    fun rememberEmoji(value: String) {
+        emojiRecents.remove(value); emojiRecents.add(0, value)
+        while (emojiRecents.size > 30) emojiRecents.removeAt(emojiRecents.lastIndex)
+        context.getSharedPreferences("emoji_recent", android.content.Context.MODE_PRIVATE)
+            .edit().putString("list", emojiRecents.joinToString("|||")).apply()
+    }
     val bgStore = remember { ChatBackgroundStore(context) }
     val avatarStore = remember { AvatarStore(context) }
     var backgroundDescriptor by remember(roomId) { mutableStateOf(bgStore.resolve(roomId)) }
@@ -158,24 +174,12 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
         if (events.isNotEmpty()) runCatching { listState.scrollToItem(events.lastIndex) }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        uploading = true
+    // 先选后发：选图只加入待发列表，点发送时才真正上传，可继续加文字
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(9)) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        pendingImages = (pendingImages + uris).distinct().take(9)
+        showPlusMenu = false
         error = null
-        scope.launch {
-            try {
-                val attachment = withContext(Dispatchers.IO) { buildAttachment(context, uri) }
-                room?.sendService()?.sendMedia(
-                    attachment = attachment,
-                    compressBeforeSending = true,
-                    roomIds = setOf(roomId)
-                )
-            } catch (t: Throwable) {
-                error = "图片发送失败：${t.message}"
-            } finally {
-                uploading = false
-            }
-        }
     }
 
     BackHandler { onBack() }
@@ -260,6 +264,36 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 }
             }
 
+        // 待发图片缩略图：横向可滚动，每张可删除
+        if (pendingImages.isNotEmpty()) {
+            androidx.compose.foundation.lazy.LazyRow(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(pendingImages) { uri ->
+                    Box(Modifier.size(88.dp)) {
+                        val bmp = remember(uri) {
+                            runCatching {
+                                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                            }.getOrNull()?.asImageBitmap()
+                        }
+                        if (bmp != null) {
+                            Image(bmp, contentDescription = null,
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)),
+                                contentScale = ContentScale.Crop)
+                        } else {
+                            Box(Modifier.fillMaxWidth().background(MilkTea, RoundedCornerShape(10.dp)))
+                        }
+                        IconButton(
+                            onClick = { pendingImages = pendingImages - uri },
+                            modifier = Modifier.size(22.dp).align(Alignment.TopEnd)
+                                .background(CreamCard.copy(alpha = 0.85f), CircleShape)
+                        ) { Text("×", color = InkPrimary, style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+            }
+        }
+
         if (showPlusMenu) {
             Row(
                 Modifier
@@ -285,7 +319,10 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
             }
         }
         if (showEmoji) {
-            EmojiPanel(onPick = { emoji -> input += emoji })
+            EmojiPanel(recent = emojiRecents) { emoji ->
+                input += emoji
+                rememberEmoji(emoji)
+            }
         }
 
             Row(
@@ -335,10 +372,32 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 Button(
                     onClick = {
                         val text = input.trim()
-                        if (text.isEmpty()) return@Button
+                        val images = pendingImages
+                        if (text.isEmpty() && images.isEmpty()) return@Button
+                        if (uploading) return@Button
                         input = ""
+                        pendingImages = emptyList()
                         error = null
-                        room?.sendService()?.sendTextMessage(text)
+                        uploading = true
+                        scope.launch {
+                            try {
+                                if (images.isNotEmpty()) {
+                                    val attachments = withContext(Dispatchers.IO) {
+                                        images.map { buildAttachment(context, it) }
+                                    }
+                                    room?.sendService()?.sendMedias(
+                                        attachments = attachments,
+                                        compressBeforeSending = true,
+                                        roomIds = setOf(roomId)
+                                    )
+                                }
+                                if (text.isNotEmpty()) room?.sendService()?.sendTextMessage(text)
+                            } catch (t: Throwable) {
+                                error = "发送失败：${t.message}"
+                            } finally {
+                                uploading = false
+                            }
+                        }
                     },
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.padding(start = 4.dp)
