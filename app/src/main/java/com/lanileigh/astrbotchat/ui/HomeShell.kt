@@ -554,9 +554,20 @@ private fun ContactsTab(
     // 同一个人在联系人里既像好友又像私聊，语义混乱。
     // 每个好友若已有私聊房就带出来，点进去直接进房；没有就现建。
     val directByUser = remember(rooms) {
-        rooms.filter { it.isDirect }.mapNotNull { room ->
+        rooms.filter { room ->
+            // 排除「只有自己」的空房：历史上建房失败或被对方拒绝时会留下这种房，
+            // 若把它当作联系人的私聊入口，点进去永远是空白且发不出去。
+            room.isDirect && room.otherMemberIds.isNotEmpty() &&
+                    (room.joinedMembersCount ?: 2) >= 2
+        }.mapNotNull { room ->
             room.directUserId?.let { it to room }
-        }.toMap()
+        }
+            // 同一个人可能有多个 direct 房（历史重复建房）——必须取「最近有消息」的那个，
+            // 否则可能指向一个空房，导致点"发消息"进入空白会话且发不出去。
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, list) ->
+                list.maxByOrNull { it.latestPreviewableEvent?.root?.originServerTs ?: 0L } ?: list.first()
+            }
     }
     // 好友分组：服务端好友，唯一真源
     val friendEntries = remember(friends, directByUser) {
@@ -679,18 +690,29 @@ private suspend fun findOrCreateDirectRoom(session: Session, peerId: String): St
         // 群聊必然有 m.room.name，私聊不会命名 —— 必须排除，
         // 否则懒加载成员时 3 人群可能只返回 1 个成员，被误判成私聊房（点私聊进群的根因）。
         if (room.name.isNotBlank()) continue
-        if (room.isDirect) continue
-        // 2 人房才可能是私聊；成员数不准时再退一步核对具体成员
-        val joined = room.joinedMembersCount ?: 0
-        if (joined > 2) continue
-        val members = runCatching {
-            session.getRoom(room.roomId)?.membershipService()
-                ?.getRoomMembers(roomMemberQueryParams {
-                    memberships = listOf(Membership.JOIN, Membership.INVITE)
-                    excludeSelf = true
-                })
-        }.getOrNull().orEmpty()
-        if (members.size == 1 && members.first().userId == peerId) {
+        // 已被标记为「与别人」的私聊，跳过；与本人匹配的已在上方处理
+        if (room.isDirect && room.directUserId != null && room.directUserId != peerId) continue
+        // 跳过只有自己的空房（建房失败/被拒后残留），否则会一直进空白会话
+        if ((room.joinedMembersCount ?: 0) <= 1 && room.otherMemberIds.isEmpty()) continue
+        // 注意：不要用 joinedMembersCount 预过滤。m.direct 是每个账号独立的账户数据，
+        // 对方建的私聊房在自己视角 isDirect=false，且该字段在懒加载时可能报错值（3 人报 2 人），
+        // 用它过滤会导致找不到已有房间、反复新建。直接以成员列表为准（权威、会真正查服务端）。
+        // 以服务端 joined_members 为准：SDK 的 getRoomMembers 受懒加载与本地缓存影响，
+        // 可能返回不完整列表，导致找不到已有私聊房而反复新建。
+        val hs = session.sessionParams.homeServerUrl ?: ""
+        val tk = session.sessionParams.credentials.accessToken
+        val httpMembers = com.lanileigh.astrbotchat.net.MatrixRoomApi
+            .fetchJoinedMemberIds(hs, tk, room.roomId)
+        val members = httpMembers?.map { it to true }
+            ?: runCatching {
+                session.getRoom(room.roomId)?.membershipService()
+                    ?.getRoomMembers(roomMemberQueryParams {
+                        memberships = listOf(Membership.JOIN, Membership.INVITE)
+                        excludeSelf = true
+                    })
+            }.getOrNull().orEmpty().map { it.userId to true }
+        val others = members.map { it.first }.filter { it != session.myUserId }
+        if (others.size == 1 && others.first() == peerId) {
             if (room.membership == Membership.INVITE) {
                 runCatching { session.roomService().joinRoom(room.roomId) }
             }

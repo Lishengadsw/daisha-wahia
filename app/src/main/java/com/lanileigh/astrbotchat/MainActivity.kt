@@ -64,6 +64,19 @@ class MainActivity : ComponentActivity() {
         connectNetwork()
     }
 
+    override fun onResume() {
+        super.onResume()
+        // 回到前台立刻恢复同步：
+        // App 进后台时系统会暂停/回收长连接，若回来不主动重启，新消息要等到下次调度才到，
+        // 表现为"切回来很久才看到消息"。（被其他 App 的弹窗遮挡也会触发这种情况。）
+        runCatching {
+            MatrixHolder.session?.let { s ->
+                s.open()
+                s.syncService().startSync(true)
+            }
+        }
+    }
+
     private fun connectNetwork() {
         if (EasyTierController.isActive) return
         val prepareIntent = VpnService.prepare(this)
