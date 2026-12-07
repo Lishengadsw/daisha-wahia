@@ -14,14 +14,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import android.content.res.Configuration
 import com.lanileigh.astrbotchat.easytier.EasyTierController
 import com.lanileigh.astrbotchat.easytier.EasyTierStore
 import com.lanileigh.astrbotchat.ui.MatrixRoot
+import com.lanileigh.astrbotchat.ui.ThemeState
 import com.lanileigh.astrbotchat.ui.SplashScreen
 
 @Composable
 private fun AppEntry() {
+    val context = LocalContext.current
+    // 主题：读取已保存偏好 + 跟随系统时监听深色模式
+    val configuration = LocalConfiguration.current
+    LaunchedEffect(configuration.uiMode) {
+        ThemeState.systemDark =
+            (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+        ThemeState.loadFrom(prefs.getString("theme_mode", "light"))
+        com.lanileigh.astrbotchat.ui.FontState.loadFrom(prefs.getFloat("font_scale", 1.0f))
+    }
     var splash by remember { mutableStateOf(true) }
     Box(Modifier.fillMaxSize()) {
         MatrixRoot()

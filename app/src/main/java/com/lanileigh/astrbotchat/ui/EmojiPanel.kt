@@ -2,8 +2,13 @@ package com.lanileigh.astrbotchat.ui
 
 import androidx.compose.runtime.mutableStateListOf
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,14 +22,23 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -82,13 +96,19 @@ private val KAOMOJI_GROUPS = listOf(
 )
 
 /** 表情面板：底部弹出，点表情回调 [onPick] 插入输入框。 */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun EmojiPanel(
     modifier: Modifier = Modifier,
     recent: List<String> = emptyList(),
+    custom: List<java.io.File> = emptyList(),
     onPick: (String) -> Unit,
+    onAddCustom: () -> Unit = {},
+    onSendCustom: (java.io.File) -> Unit = {},
+    onDeleteCustom: (java.io.File) -> Unit = {},
 ) {
-    val pages = listOf("Emoji", "颜文字", "收藏")
+    val pages = listOf("Emoji", "颜文字", "收藏", "自定义")
+    var previewEmoji by remember { mutableStateOf<String?>(null) }
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
 
@@ -125,7 +145,7 @@ fun EmojiPanel(
                             )
                         }
                         items(emojis.size) { i ->
-                            EmojiCell(emojis[i], onPick)
+                            EmojiCell(emojis[i], onPick, onPreview = { previewEmoji = it })
                         }
                     }
                 }
@@ -142,6 +162,61 @@ fun EmojiPanel(
                         contentPadding = PaddingValues(6.dp)
                     ) {
                         items(recent.size) { i -> EmojiCell(recent[i], onPick) }
+                    }
+                }
+            } else if (page == 3) {
+                // 自定义表情：图片存本地，点发送给回调，长按删除
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    item {
+                        Box(
+                            Modifier.height(72.dp).fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MilkTea)
+                                .clickable { onAddCustom() },
+                            contentAlignment = Alignment.Center
+                        ) { Text("＋ 添加", color = InkPrimary, style = MaterialTheme.typography.labelSmall) }
+                    }
+                    items(custom.size) { i ->
+                        val file = custom[i]
+                        var confirmDelete by remember(file.absolutePath) { mutableStateOf(false) }
+                        Box(Modifier.height(72.dp)) {
+                            val bmp = remember(file.absolutePath, file.lastModified()) {
+                                runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+                            }
+                            if (bmp != null) {
+                                Image(
+                                    bmp, contentDescription = null,
+                                    Modifier.fillMaxWidth().height(72.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .combinedClickable(
+                                            onClick = { onSendCustom(file) },
+                                            onLongClick = { confirmDelete = true }
+                                        ),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                            if (confirmDelete) {
+                                AlertDialog(
+                                    onDismissRequest = { confirmDelete = false },
+                                    title = { Text("删除表情") },
+                                    text = { Text("从自定义表情中移除这张图片？") },
+                                    confirmButton = {
+                                        TextButton(onClick = { confirmDelete = false; onDeleteCustom(file) }) {
+                                            Text("删除", color = Danger)
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { confirmDelete = false }) { Text("取消") }
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -179,15 +254,29 @@ fun EmojiPanel(
                 }
             }
         }
+        previewEmoji?.let { big ->
+            Box(
+                Modifier.fillMaxWidth().height(260.dp)
+                    .clickable { previewEmoji = null },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(big, style = MaterialTheme.typography.displayMedium)
+            }
+        }
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun EmojiCell(emoji: String, onPick: (String) -> Unit) {
+private fun EmojiCell(
+    emoji: String,
+    onPick: (String) -> Unit,
+    onPreview: (String) -> Unit = {},
+) {
     Box(
         Modifier
             .height(44.dp)
-            .clickable { onPick(emoji) },
+            .combinedClickable(onClick = { onPick(emoji) }, onLongClick = { onPreview(emoji) }),
         contentAlignment = Alignment.Center
     ) {
         Text(emoji, style = MaterialTheme.typography.titleLarge)

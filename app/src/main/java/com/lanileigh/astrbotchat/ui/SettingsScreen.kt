@@ -22,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +34,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,11 +64,23 @@ fun SettingsScreen(
     BackHandler { onBack() }
     val network by com.lanileigh.astrbotchat.easytier.EasyTierController.state.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var dialog by remember { mutableStateOf<String?>(null) }
     var cacheSize by remember { mutableStateOf("计算中…") }
+    var cacheDetail by remember { mutableStateOf("") }
+    var oldPwd by remember { mutableStateOf("") }
+    var newPwd by remember { mutableStateOf("") }
+    var pwdMsg by remember { mutableStateOf<String?>(null) }
+    var pwdBusy by remember { mutableStateOf(false) }
+    val prefs = remember { context.getSharedPreferences("chat_settings", android.content.Context.MODE_PRIVATE) }
+    var autoDownload by remember { mutableStateOf(prefs.getBoolean("auto_download_image", true)) }
+    fun human(bytes: Long) = if (bytes < 1024 * 1024) "${bytes / 1024} KB" else "${bytes / (1024 * 1024)} MB"
     fun refreshCacheSize() {
-        val bytes = (context.cacheDir.walkTopDown().filter { it.isFile }.map { it.length() }.sum())
-        cacheSize = if (bytes < 1024 * 1024) "${bytes / 1024} KB" else "${bytes / (1024 * 1024)} MB"
+        val total = context.cacheDir.walkTopDown().filter { it.isFile }.map { it.length() }.sum()
+        cacheSize = human(total)
+        val emoji = java.io.File(context.filesDir, "emoji").walkTopDown().filter { it.isFile }.map { it.length() }.sum()
+        val bg = java.io.File(context.filesDir, "chat_bg").walkTopDown().filter { it.isFile }.map { it.length() }.sum()
+        cacheDetail = "临时缓存 ${human(total)} · 表情 ${human(emoji)} · 背景 ${human(bg)}"
     }
     LaunchedEffect(Unit) { refreshCacheSize() }
     val avatarStore = remember { com.lanileigh.astrbotchat.settings.AvatarStore(context) }
@@ -97,6 +113,7 @@ fun SettingsScreen(
                 SettingsRow("当前账号", displayName) { dialog = "account" }
                 SettingsRow("切换账号", "已登录账号列表") { onSwitchAccount() }
                 SettingsRow("修改头像", "本地相册") { onChangeAvatar() }
+                SettingsRow("修改密码", "需要输入当前密码") { dialog = "password" }
                 SettingsRow("退出登录", "", danger = true) { onLoggedOut() }
             }
             // 网络
@@ -125,12 +142,21 @@ fun SettingsScreen(
             }
             // 外观
             SettingsGroup("外观") {
-                SettingsRow("主题", "奶油色（默认）") { dialog = "theme" }
+                SettingsRow("主题", com.lanileigh.astrbotchat.ui.ThemeState.label()) { dialog = "theme" }
+                SettingsRow("字体大小", com.lanileigh.astrbotchat.ui.FontState.label()) { dialog = "fontsize" }
                 SettingsRow("聊天气泡", "动态液态玻璃") { dialog = "bubble" }
             }
             // 存储
             SettingsGroup("存储") {
                 SettingsRow("缓存占用", cacheSize) { dialog = "clearcache" }
+                SettingsRow("缓存明细", cacheDetail) { dialog = "cachedetail" }
+                SettingsRow(
+                    "自动下载图片",
+                    if (autoDownload) "已开启" else "仅点开时下载"
+                ) {
+                    autoDownload = !autoDownload
+                    prefs.edit().putBoolean("auto_download_image", autoDownload).apply()
+                }
                 SettingsRow("导出日志", "分享给开发者排查") { dialog = "exportlog" }
                 SettingsRow("背景与头像", "本地保存") { dialog = "storage" }
             }
@@ -141,6 +167,7 @@ fun SettingsScreen(
             // 关于
             SettingsGroup("关于") {
                 SettingsRow("版本", BuildConfig.VERSION_NAME) { dialog = "version" }
+                SettingsRow("检查更新", "在 GitHub Releases 查看") { dialog = "update" }
                 SettingsRow("使用说明", "内部团队使用") { dialog = "help" }
             }
             Spacer(Modifier.height(20.dp))
@@ -148,11 +175,104 @@ fun SettingsScreen(
     }
 
     dialog?.let { key ->
+        val appearancePrefs = remember {
+            context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+        }
         AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(dialogTitle(key), color = InkPrimary) },
-            text = { Text(dialogBody(key, session, context), color = InkSecondary, style = MaterialTheme.typography.bodySmall) },
+            text = {
+                when (key) {
+                    "theme" -> Column {
+                        listOf("light" to "浅色", "dark" to "深色", "system" to "跟随系统").forEach { (mode, label) ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable {
+                                    com.lanileigh.astrbotchat.ui.ThemeState.updateMode(mode)
+                                    appearancePrefs.edit().putString("theme_mode", mode).apply()
+                                    dialog = null
+                                }.padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (com.lanileigh.astrbotchat.ui.ThemeState.mode == mode) "● " else "○  ",
+                                    color = Caramel
+                                )
+                                Text(label, color = InkPrimary, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    "fontsize" -> Column {
+                        listOf(0.9f to "小", 1.0f to "标准", 1.15f to "大").forEach { (v, label) ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable {
+                                    com.lanileigh.astrbotchat.ui.FontState.updateScale(v)
+                                    appearancePrefs.edit().putFloat("font_scale", v).apply()
+                                    dialog = null
+                                }.padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (kotlin.math.abs(com.lanileigh.astrbotchat.ui.FontState.scale - v) < 0.01f) "● " else "○  ",
+                                    color = Caramel
+                                )
+                                Text(label, color = InkPrimary, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    "password" -> Column {
+                        OutlinedTextField(
+                            value = oldPwd, onValueChange = { oldPwd = it },
+                            label = { Text("当前密码") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        )
+                        OutlinedTextField(
+                            value = newPwd, onValueChange = { newPwd = it },
+                            label = { Text("新密码") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        pwdMsg?.let {
+                            Text(it, color = if (it.startsWith("已")) Caramel else Danger,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
+                    "cachedetail" -> Text(cacheDetail, color = InkSecondary, style = MaterialTheme.typography.bodySmall)
+                    "update" -> Text(
+                        "当前版本 ${BuildConfig.VERSION_NAME}。\n\n新版本请到 github.com/Lishengadsw/daisha-wahia/releases 下载安装，旧版本会保留以便回滚。",
+                        color = InkSecondary, style = MaterialTheme.typography.bodySmall
+                    )
+                    else -> Text(dialogBody(key, session, context), color = InkSecondary, style = MaterialTheme.typography.bodySmall)
+                }
+            },
             confirmButton = { TextButton(onClick = {
+                if (key == "password") {
+                    if (oldPwd.isBlank() || newPwd.isBlank()) {
+                        pwdMsg = "请填写当前密码和新密码"
+                        return@TextButton
+                    }
+                    if (newPwd.length < 8) {
+                        pwdMsg = "新密码至少 8 位"
+                        return@TextButton
+                    }
+                    if (pwdBusy) return@TextButton
+                    pwdBusy = true
+                    pwdMsg = null
+                    // 保留当前设备登录，避免改密后被踢下线
+                    scope.launch {
+                        val r = runCatching {
+                            withContext(Dispatchers.IO) {
+                                session.accountService().changePassword(oldPwd, newPwd, logoutAllDevices = false)
+                            }
+                        }
+                        pwdBusy = false
+                        pwdMsg = if (r.isSuccess) "已修改密码" else "修改失败：${r.exceptionOrNull()?.message ?: "未知错误"}"
+                        if (r.isSuccess) {
+                            oldPwd = ""; newPwd = ""
+                            dialog = null
+                        }
+                    }
+                    return@TextButton
+                }
                 if (key == "clearcache") {
                     runCatching { context.cacheDir.deleteRecursively() }
                     refreshCacheSize()
@@ -173,7 +293,7 @@ fun SettingsScreen(
                     }
                 }
                 dialog = null
-            }) { Text("确定", color = Caramel) } }
+            }) { Text(if (key == "theme" || key == "fontsize") "关闭" else "确定", color = Caramel) } }
         )
     }
 }
@@ -215,6 +335,10 @@ private fun dialogTitle(key: String) = when (key) {
     "background" -> "聊天背景"
     "preview" -> "消息预览"
     "theme" -> "主题"
+    "fontsize" -> "字体大小"
+    "password" -> "修改密码"
+    "cachedetail" -> "缓存明细"
+    "update" -> "检查更新"
     "bubble" -> "聊天气泡"
     "clearcache" -> "清理缓存"
     "storage" -> "本地存储"
@@ -231,7 +355,11 @@ private fun dialogBody(key: String, session: Session, context: android.content.C
     "auth" -> "注册站负责邀请码验证、账号开通与好友关系，不保存聊天内容。"
     "background" -> "在任意聊天页点右上角「背景」即可选择；支持 6 套预设与相册图片，可仅本会话或全局应用。"
     "preview" -> "会话列表默认显示最后一条消息预览，暂未开关。"
-    "theme" -> "当前仅奶油色主题，深色模式未开放。"
+    "theme" -> "选择界面配色。跟随系统会随手机深色模式自动切换。"
+    "fontsize" -> "调整聊天文字大小。"
+    "password" -> "修改 AstrBot homeserver 账号密码。"
+    "cachedetail" -> "按类别统计本地占用。"
+    "update" -> "本 App 不上架应用商店，新版本通过 GitHub Releases 发布。"
     "bubble" -> "气泡按聊天背景实时采样，形成动态液态玻璃效果。"
     "clearcache" -> "将清理 App 临时缓存目录，不影响账号、聊天记录与已保存的背景/头像。确定继续？"
     "storage" -> "聊天背景与自定义头像保存在 App 私有目录，退出登录不会删除。"

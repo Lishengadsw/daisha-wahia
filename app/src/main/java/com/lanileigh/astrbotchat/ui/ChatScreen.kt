@@ -123,6 +123,8 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
             .edit().putString("list", emojiRecents.joinToString("|||")).apply()
     }
     val bgStore = remember { ChatBackgroundStore(context) }
+    val emojiStore = remember { com.lanileigh.astrbotchat.settings.EmojiStore(context) }
+    var customEmojis by remember { mutableStateOf(emojiStore.list()) }
     val avatarStore = remember { AvatarStore(context) }
     var backgroundDescriptor by remember(roomId) { mutableStateOf(bgStore.resolve(roomId)) }
     var showBackgroundPicker by remember { mutableStateOf(false) }
@@ -186,6 +188,14 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
         }
     }
 
+    // 自定义表情：选一张图存进表情库
+    val customEmojiPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            withContext(Dispatchers.IO) { emojiStore.add(context, uri) }
+            customEmojis = emojiStore.list()
+        }
+    }
     // 先选后发：选图只加入待发列表，点发送时才真正上传，可继续加文字
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(9)) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -331,10 +341,42 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
             }
         }
         if (showEmoji) {
-            EmojiPanel(recent = emojiRecents) { emoji ->
-                input += emoji
-                rememberEmoji(emoji)
-            }
+            EmojiPanel(
+                recent = emojiRecents,
+                custom = customEmojis,
+                onPick = { emoji ->
+                    input += emoji
+                    rememberEmoji(emoji)
+                },
+                onAddCustom = {
+                    customEmojiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
+                onSendCustom = { file ->
+                    showEmoji = false
+                    uploading = true
+                    scope.launch {
+                        try {
+                            val uri = android.net.Uri.fromFile(file)
+                            val attachment = withContext(Dispatchers.IO) { buildAttachment(context, uri) }
+                            room?.sendService()?.sendMedia(
+                                attachment = attachment,
+                                compressBeforeSending = true,
+                                roomIds = setOf(roomId)
+                            )
+                        } catch (t: Throwable) {
+                            error = "表情发送失败：${t.message}"
+                        } finally {
+                            uploading = false
+                        }
+                    }
+                },
+                onDeleteCustom = { file ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { emojiStore.delete(file) }
+                        customEmojis = emojiStore.list()
+                    }
+                }
+            )
         }
 
             Row(
@@ -368,7 +410,10 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                     modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
                     placeholder = { Text("说点什么…", color = InkSecondary) },
                     maxLines = 4,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = InkPrimary),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = InkPrimary,
+                        fontSize = MaterialTheme.typography.bodyLarge.fontSize * FontState.scale
+                    ),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
@@ -597,7 +642,12 @@ private fun MessageBubble(
                             color = InkSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
-                        else -> Text(body, color = InkPrimary, style = MaterialTheme.typography.bodyLarge)
+                        else -> Text(
+                            body, color = InkPrimary,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = MaterialTheme.typography.bodyLarge.fontSize * FontState.scale
+                            )
+                        )
                     }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
