@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.livedata.observeAsState
 import com.lanileigh.astrbotchat.BuildConfig
 import com.lanileigh.astrbotchat.net.FriendsApi
+import com.lanileigh.astrbotchat.net.MatrixRoomApi
 import com.lanileigh.astrbotchat.settings.AvatarStore
 import com.lanileigh.astrbotchat.settings.RoomPrefsStore
 import com.lanileigh.astrbotchat.easytier.EasyTierController
@@ -261,13 +262,35 @@ private fun RoomListTab(
     val roomPrefs = remember { RoomPrefsStore(context) }
     var prefsVersion by remember { mutableStateOf(0) }
     var menuRoom by remember { mutableStateOf<RoomSummary?>(null) }
+    // 服务端真实加入的房间（null=尚未校验）。SDK 本地会残留已 leave 的空房间，
+    // 用服务端 joined_rooms 作为权威数据源过滤，避免幽灵空房间。
+    var serverJoined by remember { mutableStateOf<Set<String>?>(roomPrefs.joinedRoomsCache.takeIf { it.isNotEmpty() }) }
+    val token = session.sessionParams.credentials.accessToken
+    val homeserver = session.sessionParams.homeServerUrl ?: ""
+    LaunchedEffect(token, netConnected) {
+        val server = MatrixRoomApi.fetchJoinedRooms(homeserver, token)
+        if (server != null) {
+            roomPrefs.joinedRoomsCache = server
+            serverJoined = server
+            // 数据源根治：本地有但服务端已不存在的房间，调 leave 让 SDK 清除本地记录
+            rooms.filter { it.membership == Membership.JOIN && it.roomId !in server }
+                .forEach { ghost ->
+                    withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(ghost.roomId) } }
+                }
+        } else if (serverJoined == null) {
+            serverJoined = roomPrefs.joinedRoomsCache
+        }
+    }
     // 消息列表只显示已加入的房间。Matrix 房间邀请不作为消息展示——
     // 好友邀请统一走联系人页的「好友请求」（服务端好友 API，稳定可靠）。
     // 这样也彻底避免 SDK 本地残留 INVITE 变成幽灵邀请卡列表。
-    val visibleRooms = remember(rooms, prefsVersion) {
-        rooms.filter { it.membership == Membership.JOIN }
-            .sortedWith(compareByDescending<RoomSummary> { roomPrefs.isPinned(it.roomId) }
-                .thenByDescending { it.latestPreviewableEvent?.root?.originServerTs ?: 0L })
+    val visibleRooms = remember(rooms, prefsVersion, serverJoined) {
+        rooms.filter { room ->
+            room.membership == Membership.JOIN &&
+            !roomPrefs.isDismissed(room.roomId) &&
+            serverJoined?.contains(room.roomId) == true
+        }.sortedWith(compareByDescending<RoomSummary> { roomPrefs.isPinned(it.roomId) }
+            .thenByDescending { it.latestPreviewableEvent?.root?.originServerTs ?: 0L })
     }
 
     LazyColumn(
@@ -322,8 +345,11 @@ private fun RoomListTab(
                         showToast(context, if (v) "已免打扰" else "已取消免打扰")
                     }) { Text(if (roomPrefs.isMuted(room.roomId)) "取消免打扰" else "免打扰", color = Caramel) }
                     TextButton(onClick = {
+                        roomPrefs.setDismissed(room.roomId)
+                        prefsVersion++
                         scope.launch {
                             withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(room.roomId) } }
+                            serverJoined = MatrixRoomApi.fetchJoinedRooms(homeserver, token) ?: serverJoined
                             menuRoom = null
                             showToast(context, "已退出会话")
                         }
@@ -738,13 +764,27 @@ private fun FriendRequestsDialog(token: String, onDismiss: () -> Unit, onChanged
 
 @Composable
 private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion: Int, onCreate: () -> Unit, onOpen: (RoomSummary) -> Unit) {
+    val scope = rememberCoroutineScope()
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
         .observeAsState(emptyList())
-    // 同步推导：用 RoomSummary 的 SDK 同步字段，不再异步查成员（消除闪烁）
-    val groupRooms = remember(rooms) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val roomPrefs = remember { RoomPrefsStore(context) }
+    var prefsVersion by remember { mutableStateOf(0) }
+    var menuRoom by remember { mutableStateOf<RoomSummary?>(null) }
+    var serverJoined by remember { mutableStateOf<Set<String>?>(null) }
+    val token = session.sessionParams.credentials.accessToken
+    val homeserver = session.sessionParams.homeServerUrl ?: ""
+    LaunchedEffect(token) {
+        serverJoined = MatrixRoomApi.fetchJoinedRooms(homeserver, token) ?: return@LaunchedEffect
+    }
+
+    // 同步推导：用 RoomSummary 的 SDK 同步字段；过滤掉服务端已不存在的幽灵群
+    val groupRooms = remember(rooms, prefsVersion, serverJoined) {
         rooms.filter { room ->
-            !room.isDirect && (room.joinedMembersCount ?: 0) > 2
+            !room.isDirect && (room.joinedMembersCount ?: 0) > 2 &&
+            !roomPrefs.isDismissed(room.roomId) &&
+            serverJoined?.contains(room.roomId) == true
         }
     }
 
@@ -769,24 +809,48 @@ private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion:
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(groupRooms, key = { it.roomId }) { room ->
-                GroupRow(room) { onOpen(room) }
+                GroupRow(room, onLongClick = { menuRoom = room }) { onOpen(room) }
             }
             if (groupRooms.isEmpty()) {
                 item { Text("还没有群聊。", Modifier.padding(16.dp), color = InkSecondary) }
             }
         }
     }
+
+    menuRoom?.let { room ->
+        AlertDialog(
+            onDismissRequest = { menuRoom = null },
+            title = { Text("群聊操作", color = InkPrimary) },
+            text = {
+                Column {
+                    TextButton(onClick = { menuRoom = null }) { Text("进入群聊", color = Caramel) }
+                    TextButton(onClick = {
+                        roomPrefs.setDismissed(room.roomId)
+                        prefsVersion++
+                        scope.launch {
+                            withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(room.roomId) } }
+                            serverJoined = MatrixRoomApi.fetchJoinedRooms(homeserver, token) ?: serverJoined
+                            menuRoom = null
+                            showToast(context, "已退出群聊")
+                        }
+                    }) { Text("退出群聊", color = Danger) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { menuRoom = null }) { Text("关闭") } }
+        )
+    }
 }
 
 /** 群聊行：仿联系人样式，群头像 + 群名 + 成员数，不显示最后消息时间。 */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun GroupRow(room: RoomSummary, onClick: () -> Unit) {
+private fun GroupRow(room: RoomSummary, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val name = room.displayName?.takeIf { it.isNotBlank() } ?: "群聊"
     val memberCount = room.joinedMembersCount ?: 0
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -12,4 +12,13 @@ class RoomPrefsStore(context: Context) {
     fun setPinned(roomId: String, value: Boolean) = prefs.edit().putBoolean("pin:$roomId", value).apply()
     fun isMuted(roomId: String): Boolean = prefs.getBoolean("mute:$roomId", false)
     fun setMuted(roomId: String, value: Boolean) = prefs.edit().putBoolean("mute:$roomId", value).apply()
+
+    /** 用户主动退出/删除的房间，持久化记住，避免 SDK 本地残留导致重启后复现。 */
+    fun isDismissed(roomId: String): Boolean = prefs.getBoolean("dismissed:$roomId", false)
+    fun setDismissed(roomId: String, value: Boolean = true) = prefs.edit().putBoolean("dismissed:$roomId", value).apply()
+
+    /** 服务端 joined_rooms 缓存：校验失败时用上次成功的结果过滤幽灵房。 */
+    var joinedRoomsCache: Set<String>
+        get() = prefs.getStringSet("joined_cache", emptySet()) ?: emptySet()
+        set(value) { prefs.edit().putStringSet("joined_cache", value).apply() }
 }
