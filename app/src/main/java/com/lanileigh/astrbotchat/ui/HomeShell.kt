@@ -255,26 +255,11 @@ private fun RoomListTab(
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
         .observeAsState(emptyList())
     val scope = rememberCoroutineScope()
-    var dismissedInvites by remember { mutableStateOf<Set<String>>(emptySet()) }
-
-    // 自动清理失效邀请：网络就绪后，对方已离开的空邀请（joinedMembersCount=0）直接 leave 并隐藏。
-    // 这样幽灵邀请不会长期挂在消息列表里占空间。
-    LaunchedEffect(netConnected, rooms) {
-        if (!netConnected) return@LaunchedEffect
-        val stale = withContext(Dispatchers.IO) {
-            rooms.filter {
-                it.membership == Membership.INVITE && (it.joinedMembersCount ?: 0) == 0
-            }.map { it.roomId }
-        }
-        stale.forEach { rid ->
-            withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(rid) } }
-            dismissedInvites = dismissedInvites + rid
-        }
-    }
-
-    // 显示时过滤掉已处理/已失效的邀请
-    val visibleRooms = remember(rooms, dismissedInvites) {
-        rooms.filterNot { it.roomId in dismissedInvites }
+    // 消息列表只显示已加入的房间。Matrix 房间邀请不作为消息展示——
+    // 好友邀请统一走联系人页的「好友请求」（服务端好友 API，稳定可靠）。
+    // 这样也彻底避免 SDK 本地残留 INVITE 变成幽灵邀请卡列表。
+    val visibleRooms = remember(rooms) {
+        rooms.filter { it.membership == Membership.JOIN }
     }
 
     LazyColumn(
@@ -283,35 +268,14 @@ private fun RoomListTab(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(visibleRooms, key = { it.roomId }) { room ->
-            val isInvite = room.membership == Membership.INVITE
             // RoomSummary 的 these 字段由 SDK 同步维护，直接用，无需异步查成员（消除闪烁）
             val peerId = if (room.isDirect) room.directUserId else room.otherMemberIds.singleOrNull()
             RoomRow(
                 room, avatarStore,
                 isGroup = !room.isDirect && (room.joinedMembersCount ?: 0) > 2,
                 peerName = peerId,
-                isInvite = isInvite,
-                onAccept = {
-                    scope.launch {
-                        val ok = withContext(Dispatchers.IO) {
-                            runCatching { session.roomService().joinRoom(room.roomId) }.isSuccess
-                        }
-                        // 无论成败都从列表移除，杜绝「点不动、一直占空间」
-                        dismissedInvites = dismissedInvites + room.roomId
-                        showToast(context, if (ok) "已加入聊天" else "邀请已失效，已移除")
-                    }
-                },
-                onReject = {
-                    scope.launch {
-                        val ok = withContext(Dispatchers.IO) {
-                            runCatching { session.roomService().leaveRoom(room.roomId) }.isSuccess
-                        }
-                        dismissedInvites = dismissedInvites + room.roomId
-                        showToast(context, if (ok) "已拒绝邀请" else "邀请已移除")
-                    }
-                }
             ) {
-                if (!isInvite) onOpen(room, peerId)
+                onOpen(room, peerId)
             }
         }
         if (rooms.isEmpty()) {
@@ -570,7 +534,13 @@ private suspend fun findOrCreateDirectRoom(session: Session, peerId: String): St
                     excludeSelf = true
                 })
         }.getOrNull().orEmpty()
-        if (members.size == 1 && members.first().userId == peerId) return@withContext room.roomId
+        if (members.size == 1 && members.first().userId == peerId) {
+            // 若是对方邀请我但尚未加入的房间，先 join 再进，否则发消息会失败
+            if (room.membership == Membership.INVITE) {
+                runCatching { session.roomService().joinRoom(room.roomId) }
+            }
+            return@withContext room.roomId
+        }
     }
     // 没有就建一个
     return@withContext runCatching {
