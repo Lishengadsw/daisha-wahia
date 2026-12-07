@@ -116,3 +116,8 @@ fun formatTime(timestamp: Long): String {
 
 fun formatClock(timestamp: Long): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
+
+/** 轻量提示：操作成功/失败都给用户反馈，避免"点了没反应"的错觉。 */
+fun showToast(context: android.content.Context, message: String) {
+    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+}

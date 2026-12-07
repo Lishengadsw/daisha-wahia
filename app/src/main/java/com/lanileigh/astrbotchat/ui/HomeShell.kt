@@ -163,7 +163,10 @@ fun HomeShell(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
-                0 -> RoomListTab(session, avatarStore, avatarVersion) { room, peer ->
+                0 -> RoomListTab(
+                    session, avatarStore, avatarVersion,
+                    netConnected = netState is EasyTierState.Connected
+                ) { room, peer ->
                     openRoomId = room.roomId
                     openRoomTitle = peer?.let { usernameOf(it) } ?: (room.displayName ?: room.roomId)
                 }
@@ -240,18 +243,46 @@ private fun usernameOf(value: String): String =
     value.substringBefore(':').removePrefix("@").ifBlank { value }
 
 @Composable
-private fun RoomListTab(session: Session, avatarStore: AvatarStore, avatarVersion: Int, onOpen: (RoomSummary, String?) -> Unit) {
+private fun RoomListTab(
+    session: Session,
+    avatarStore: AvatarStore,
+    avatarVersion: Int,
+    netConnected: Boolean,
+    onOpen: (RoomSummary, String?) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
         .observeAsState(emptyList())
     val scope = rememberCoroutineScope()
+    var dismissedInvites by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    // 自动清理失效邀请：网络就绪后，对方已离开的空邀请（joinedMembersCount=0）直接 leave 并隐藏。
+    // 这样幽灵邀请不会长期挂在消息列表里占空间。
+    LaunchedEffect(netConnected, rooms) {
+        if (!netConnected) return@LaunchedEffect
+        val stale = withContext(Dispatchers.IO) {
+            rooms.filter {
+                it.membership == Membership.INVITE && (it.joinedMembersCount ?: 0) == 0
+            }.map { it.roomId }
+        }
+        stale.forEach { rid ->
+            withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(rid) } }
+            dismissedInvites = dismissedInvites + rid
+        }
+    }
+
+    // 显示时过滤掉已处理/已失效的邀请
+    val visibleRooms = remember(rooms, dismissedInvites) {
+        rooms.filterNot { it.roomId in dismissedInvites }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(rooms, key = { it.roomId }) { room ->
+        items(visibleRooms, key = { it.roomId }) { room ->
             val isInvite = room.membership == Membership.INVITE
             // RoomSummary 的 these 字段由 SDK 同步维护，直接用，无需异步查成员（消除闪烁）
             val peerId = if (room.isDirect) room.directUserId else room.otherMemberIds.singleOrNull()
@@ -262,16 +293,21 @@ private fun RoomListTab(session: Session, avatarStore: AvatarStore, avatarVersio
                 isInvite = isInvite,
                 onAccept = {
                     scope.launch {
-                        withContext(Dispatchers.IO) {
-                            runCatching { session.roomService().joinRoom(room.roomId) }
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching { session.roomService().joinRoom(room.roomId) }.isSuccess
                         }
+                        // 无论成败都从列表移除，杜绝「点不动、一直占空间」
+                        dismissedInvites = dismissedInvites + room.roomId
+                        showToast(context, if (ok) "已加入聊天" else "邀请已失效，已移除")
                     }
                 },
                 onReject = {
                     scope.launch {
-                        withContext(Dispatchers.IO) {
-                            runCatching { session.roomService().leaveRoom(room.roomId) }
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching { session.roomService().leaveRoom(room.roomId) }.isSuccess
                         }
+                        dismissedInvites = dismissedInvites + room.roomId
+                        showToast(context, if (ok) "已拒绝邀请" else "邀请已移除")
                     }
                 }
             ) {
@@ -704,11 +740,32 @@ private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion:
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(groupRooms, key = { it.roomId }) { room ->
-                RoomRow(room, avatarStore, isGroup = true) { onOpen(room) }
+                GroupRow(room) { onOpen(room) }
             }
             if (groupRooms.isEmpty()) {
                 item { Text("还没有群聊。", Modifier.padding(16.dp), color = InkSecondary) }
             }
+        }
+    }
+}
+
+/** 群聊行：仿联系人样式，群头像 + 群名 + 成员数，不显示最后消息时间。 */
+@Composable
+private fun GroupRow(room: RoomSummary, onClick: () -> Unit) {
+    val name = room.displayName?.takeIf { it.isNotBlank() } ?: "群聊"
+    val memberCount = room.joinedMembersCount ?: 0
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GroupAvatar(name, size = 46.dp)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(name, color = InkPrimary, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text("$memberCount 位成员", color = InkSecondary, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
