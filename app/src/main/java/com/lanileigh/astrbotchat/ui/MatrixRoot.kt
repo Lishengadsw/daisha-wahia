@@ -214,7 +214,7 @@ private fun TabChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun NetworkBanner(network: EasyTierState, onConfigure: () -> Unit) {
     val (text, color) = when (network) {
-        is EasyTierState.Connected -> "黛莎网络已连接 · ${network.ipv4 ?: "-"} · ${network.peers} 个节点" to Success
+        is EasyTierState.Connected -> "黛莎网络已连接" to Success
         is EasyTierState.Connecting -> (network.detail) to Caramel
         is EasyTierState.Failed -> ("网络未连接：${network.message}") to Danger
         EasyTierState.Stopped -> "黛莎网络未连接" to InkSecondary

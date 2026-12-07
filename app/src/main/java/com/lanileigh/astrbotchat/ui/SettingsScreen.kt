@@ -97,7 +97,7 @@ fun SettingsScreen(
                 SettingsRow(
                     "黛莎网络",
                     when (network) {
-                        is EasyTierState.Connected -> "已连接 ${(network as EasyTierState.Connected).ipv4}"
+                        is EasyTierState.Connected -> "已连接"
                         is EasyTierState.Connecting -> "连接中…"
                         is EasyTierState.Failed -> "失败"
                         EasyTierState.Stopped -> "未连接"

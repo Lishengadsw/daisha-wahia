@@ -324,6 +324,8 @@ private fun RoomRow(
     onClick: () -> Unit,
 ) {
     val preview = if (isInvite) "邀请你加入聊天" else room.latestPreviewableEvent?.root?.getClearContent()?.get("body") as? String
+    val timestamp = room.latestPreviewableEvent?.root?.originServerTs
+    val timeText = timestamp?.let { formatClock(it) }
     val roomName = room.displayName ?: room.roomId
     val title = if (!isGroup && peerName != null) usernameOf(peerName!!) else roomName
     val avatarName = if (isGroup) roomName else (peerName?.let { usernameOf(it) } ?: roomName)
@@ -366,6 +368,11 @@ private fun RoomRow(
                 TextButton(onClick = onReject) { Text("拒绝", color = InkSecondary) }
                 TextButton(onClick = onAccept) { Text("接受", color = Caramel) }
             }
+        } else if (timeText != null) {
+            // 微信式：最后一条消息时间显示在右侧顶部，小字灰色
+            Box(Modifier.align(Alignment.Top)) {
+                Text(timeText, color = InkSecondary, style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }
@@ -386,6 +393,7 @@ private fun ContactsTab(
     val token = session.sessionParams.credentials.accessToken
 
     var friends by remember { mutableStateOf<List<FriendsApi.Friend>>(emptyList()) }
+    var friendsLoaded by remember { mutableStateOf(false) }
     var directRooms by remember { mutableStateOf<List<Pair<RoomSummary, String>>>(emptyList()) }
     var showAdd by remember { mutableStateOf(false) }
     var showRequests by remember { mutableStateOf(false) }
@@ -393,10 +401,12 @@ private fun ContactsTab(
 
     // 服务端好友列表（API 失败时静默回退到双人房推导）
     LaunchedEffect(token, refresh) {
+        friendsLoaded = false
         when (val r = FriendsApi.list(token)) {
             is FriendsApi.Result.Ok -> friends = r.data
             is FriendsApi.Result.Failed -> friends = emptyList()
         }
+        friendsLoaded = true
     }
 
     // 本地双人房推导，作为兜底 + 快速进房的依据
@@ -468,7 +478,7 @@ private fun ContactsTab(
                     Column(Modifier.weight(1f)) {
                         Text(usernameOf(name), color = InkPrimary, fontWeight = FontWeight.Medium)
                         Text(
-                            if (friends.any { it.userId == userId }) "好友" else "私聊",
+                            if (!friendsLoaded || friends.any { it.userId == userId }) "好友" else "私聊",
                             color = InkSecondary, style = MaterialTheme.typography.labelSmall
                         )
                     }
