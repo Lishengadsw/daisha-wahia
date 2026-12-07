@@ -1,23 +1,30 @@
-# 黛莎·瓦希娅 v0.15.0
+# 黛莎·瓦希娅 v0.15.1
 
-联系人资料页 + 图片选择器直连图库 + README 重写。
+修复 ZUK 闪退与内存占用，优化滚动流畅度。
 
-## 联系人资料页（仿 QQ 二级页）
-- 点击联系人不直接进聊天，而是进入资料页：
-  大头像 / 昵称 / Matrix 账号 / 「发消息」主按钮 / 资料卡（昵称、账号、关系）/ 「移除好友」。
-- 「移除好友」走服务端好友 API，弹二次确认，移除后返回联系人列表。
-- 按钮配色统一为焦糖色（此前是 Material 默认紫色）。
+## 闪退根因（已修复）
+- ZUK Z2 的 Dalvik heap 上限仅 56MB，而图片解码走的是 `BitmapFactory.decodeStream` **全尺寸**：
+  一张 4000×3000 照片要 48MB，必然 OOM 闪退。
+- 新增 `ImageDecode`：先读尺寸再按目标大小降采样（`inSampleSize`），
+  头像按 2 倍显示尺寸、缩略图 200px、表情 160px。
+- 头像、聊天图片缩略图、自定义表情全部改走采样解码。
 
-## 图片选择器
-- **修复**：在 Android 10 及以下设备（ZUK Z2 / 荣耀 10 Lite）点"图片"会打开文件管理器。
-  原因是 AndroidX 的 `PickVisualMedia` 在旧设备回退到 `ACTION_OPEN_DOCUMENT`。
-- 改为自定义 `PickImagesContract`：`ACTION_GET_CONTENT` + 智能挑选图库应用
-  （包名/类名含 gallery、photo、album、picker，且排除文件管理器），
-  找到就用显式 Intent 直接打开；找不到才回退系统选择器。
-- 实测 ZUK 直接进入小米图库 `PickGalleryActivity`，不再出现"打开方式"或文件管理器。
-- 头像、聊天背景、自定义表情的选图也统一走同一套逻辑。
+## 内存与流畅度
+- 实测聊天页内存：Graphics **20MB → 2.4MB**，Native 44MB → 28MB，Dalvik 59MB → 34MB。
+- 头像改为**内存缓存**：列表每个头像不再重复查 SDK / 重复下载。
+- `AvatarStore` / `RoomPrefsStore` 加内存缓存：滚动时不再反复读 SharedPreferences。
+- 气泡回调 lambda 用 `remember` 缓存：此前每次重组都新建实例，导致 MessageBubble 永远无法跳过重组。
+- 气泡的 shape / gradient brush 缓存，减少滚动时的对象分配。
+- 位置订阅量化到 4px，减少无谓重组。
 
-## 文档
-- README 重写：设计原则、功能状态（已实现 / 未实现及原因）、开发约定（6 条踩坑总结）、已知限制。
+## 实测帧率（ZUK Z2，滚动聊天记录）
+- 50th 13ms / 90th 19ms / 卡顿帧约 20%。
+- 已确认液态玻璃与阴影都不是主因（关掉仅改善约 2.4%）；
+  瓶颈来自该机型（骁龙 820 + Android 7）跑 Compose 的基础帧时间，属硬件限制。
+- 荣耀 10 Lite 上内存与滚动同样受益。
+
+## 仓库整理
+- 新增 `assets/daisha-wahia/*.xml` 到 .gitignore，避免调试 dump 文件误入。
+- README 同步版本与性能说明。
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a）。

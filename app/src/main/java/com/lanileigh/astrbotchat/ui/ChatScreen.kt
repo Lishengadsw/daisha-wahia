@@ -252,6 +252,16 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 items(events.sortedWith(compareBy { it.root.originServerTs ?: Long.MAX_VALUE }), key = { it.localId }) { event ->
                     val type = event.root.getClearType()
                     if (type == EventType.MESSAGE) {
+                        // 关键：回调必须 remember 缓存。若内联写 lambda，每次重组都是新实例，
+                        // MessageBubble 永远不会被跳过重组 —— 这是滚动卡顿的主因。
+                        val onRecall = remember(event) { { pendingRecall = event } }
+                        val onEdit = remember(event) {
+                            {
+                                pendingRecall = event
+                                recallingText = (event.root.getClearContent()?.get("body") as? String).orEmpty()
+                                showRecallEdit = true
+                            }
+                        }
                         MessageBubble(
                             session = session,
                             event = event,
@@ -259,12 +269,8 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                             avatarStore = avatarStore,
                             glass = backdrop?.glass,
                             backdropOrigin = backdropOrigin,
-                            onRecall = { pendingRecall = event },
-                            onRecallAndEdit = {
-                                pendingRecall = event
-                                recallingText = (event.root.getClearContent()?.get("body") as? String).orEmpty()
-                                showRecallEdit = true
-                            }
+                            onRecall = onRecall,
+                            onRecallAndEdit = onEdit
                         )
                     }
                 }
@@ -294,10 +300,9 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
             ) {
                 items(pendingImages) { uri ->
                     Box(Modifier.size(88.dp)) {
+                        // 待发缩略图 88dp，采样解码
                         val bmp = remember(uri) {
-                            runCatching {
-                                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                            }.getOrNull()?.asImageBitmap()
+                            ImageDecode.fromUri(context, uri, 200)
                         }
                         if (bmp != null) {
                             Image(bmp, contentDescription = null,
@@ -627,7 +632,11 @@ private fun MessageBubble(
             }
             Spacer(Modifier.height(4.dp))
             Box(
-                Modifier.onGloballyPositioned { coords -> bubbleOrigin = coords.positionInWindow() }
+                Modifier.onGloballyPositioned { coords ->
+                    val p = coords.positionInWindow()
+                    val q = Offset((p.x / 4).toInt() * 4f, (p.y / 4).toInt() * 4f)
+                    if (q != bubbleOrigin) bubbleOrigin = q
+                }
             ) {
                 BubbleSurface(
                     mine = mine,
@@ -686,22 +695,25 @@ private fun BubbleSurface(
     bubbleOrigin: Offset,
     content: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(
-        topStart = 20.dp,
-        topEnd = 20.dp,
-        bottomStart = if (mine) 20.dp else 6.dp,
-        bottomEnd = if (mine) 6.dp else 20.dp,
-    )
-
-    val tint = if (mine) {
-        listOf(Color(0x66FFF6E2), Color(0x44E8D2AC), Color(0x33D9BE94))
-    } else {
-        listOf(Color(0x99FFFFFF), Color(0x77F7F1E6), Color(0x66EDE4D4))
+    // 这些对象与 mine 绑定，缓存后避免每次重组重建（滚动时每帧都会重组）
+    val shape = remember(mine) {
+        RoundedCornerShape(
+            topStart = 20.dp,
+            topEnd = 20.dp,
+            bottomStart = if (mine) 20.dp else 6.dp,
+            bottomEnd = if (mine) 6.dp else 20.dp,
+        )
     }
-    val fallback = if (mine) {
-        listOf(Color(0xCCFFF6E2), Color(0xA8E8D2AC), Color(0x99D9BE94))
-    } else {
-        listOf(Color(0xE6FFFFFF), Color(0xBFF7F1E6), Color(0xA8EDE4D4))
+    val tint = remember(mine) {
+        if (mine) listOf(Color(0x66FFF6E2), Color(0x44E8D2AC), Color(0x33D9BE94))
+        else listOf(Color(0x99FFFFFF), Color(0x77F7F1E6), Color(0x66EDE4D4))
+    }
+    val fallback = remember(mine) {
+        if (mine) listOf(Color(0xCCFFF6E2), Color(0xA8E8D2AC), Color(0x99D9BE94))
+        else listOf(Color(0xE6FFFFFF), Color(0xBFF7F1E6), Color(0xA8EDE4D4))
+    }
+    val borderBrush = remember {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.28f)))
     }
 
     Box(
@@ -713,13 +725,7 @@ private fun BubbleSurface(
                 spotColor = Color(0x2B3A3024)
             )
             .clip(shape)
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.28f))
-                ),
-                shape = shape
-            )
+            .border(width = 1.dp, brush = borderBrush, shape = shape)
             .widthIn(max = 268.dp)
     ) {
         Box(Modifier.fillMaxSize().clip(shape)) {

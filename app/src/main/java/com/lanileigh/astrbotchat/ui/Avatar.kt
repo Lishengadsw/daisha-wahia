@@ -134,12 +134,9 @@ fun AvatarImage(
             )
         }
         is AvatarDescriptor.Image -> {
-            val bitmap = remember(desc.uri) {
-                runCatching {
-                    context.contentResolver.openInputStream(Uri.parse(desc.uri))?.use { input ->
-                        BitmapFactory.decodeStream(input)?.asImageBitmap()
-                    }
-                }.getOrNull()
+            // 头像只需 ~2x 显示尺寸，采样解码避免大图撑爆 Java heap
+            val bitmap = remember(desc.uri, size) {
+                ImageDecode.fromUri(context, Uri.parse(desc.uri), (size.value * 2).toInt().coerceAtLeast(96))
             }
             if (bitmap != null) {
                 Image(

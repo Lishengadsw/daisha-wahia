@@ -186,8 +186,9 @@ fun EmojiPanel(
                         val file = custom[i]
                         var confirmDelete by remember(file.absolutePath) { mutableStateOf(false) }
                         Box(Modifier.height(72.dp)) {
+                            // 自定义表情格子高 72dp，按 2 倍解码足够清晰
                             val bmp = remember(file.absolutePath, file.lastModified()) {
-                                runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+                                ImageDecode.fromFile(file.absolutePath, 160)
                             }
                             if (bmp != null) {
                                 Image(

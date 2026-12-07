@@ -39,27 +39,20 @@ fun MatrixAvatar(
     size: Dp = 44.dp,
     modifier: Modifier = Modifier,
 ) {
-    var avatarFile by remember(userId) { mutableStateOf<File?>(null) }
+    var avatarFile by remember(userId) { mutableStateOf<File?>(AvatarCache.memory[userId]) }
 
     LaunchedEffect(userId) {
+        // 内存缓存命中就不再走 SDK 查询（列表里每个头像都会进组合，重复查询很贵）
+        AvatarCache.memory[userId]?.let { avatarFile = it; return@LaunchedEffect }
         avatarFile = withContext(Dispatchers.IO) {
-            runCatching {
-                val url = session.profileService().getAvatarUrl(userId).getOrNull()
-                    ?: session.userService().getUser(userId)?.avatarUrl
-                    ?: return@withContext null
-                val file = session.fileService().downloadFile(
-                    fileName = "avatar_${userId.hashCode()}",
-                    mimeType = "image/*",
-                    url = url,
-                    elementToDecrypt = null,
-                )
-                file.takeIf { it.exists() && it.length() > 0 }
-            }.getOrNull()
-        }
+            AvatarCache.load(session, userId)
+        }?.also { AvatarCache.memory[userId] = it }
     }
 
-    val bitmap = remember(avatarFile) {
-        avatarFile?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() }.getOrNull() }
+    // 采样解码：头像只需 2 倍显示尺寸
+    val reqPx = (size.value * 2).toInt().coerceAtLeast(96)
+    val bitmap = remember(avatarFile, reqPx) {
+        avatarFile?.let { ImageDecode.fromFile(it.absolutePath, reqPx) }
     }
 
     if (bitmap != null) {
@@ -85,4 +78,23 @@ fun MatrixAvatar(
             )
         }
     }
+}
+
+/** 头像文件内存缓存 + 磁盘命中判断，避免反复查 SDK/重复下载。 */
+private object AvatarCache {
+    val memory = mutableMapOf<String, File>()
+
+    suspend fun load(session: Session, userId: String): File? = runCatching {
+        val fileName = "avatar_${userId.hashCode()}"
+        val url = session.profileService().getAvatarUrl(userId).getOrNull()
+            ?: session.userService().getUser(userId)?.avatarUrl
+            ?: return@runCatching null
+        val file = session.fileService().downloadFile(
+            fileName = fileName,
+            mimeType = "image/*",
+            url = url,
+            elementToDecrypt = null,
+        )
+        file.takeIf { it.exists() && it.length() > 0 }
+    }.getOrNull()
 }
