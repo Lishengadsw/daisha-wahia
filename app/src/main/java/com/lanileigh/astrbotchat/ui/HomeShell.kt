@@ -139,7 +139,7 @@ fun HomeShell(
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
         .observeAsState(emptyList())
 
-    // 下拉刷新：触发一次同步，并让联系人重新拉取好友列表
+    // 下拉刷新：强制重建一次同步，并让联系人重新拉取好友列表
     var refreshing by remember { mutableStateOf(false) }
     var refreshSignal by remember { mutableStateOf(0) }
     val refreshAction: () -> Unit = {
@@ -147,8 +147,18 @@ fun HomeShell(
             refreshing = true
             refreshSignal++
             scope.launch {
-                runCatching { session.syncService().startSync(true) }
-                delay(1200)
+                // 注意：直接调 startSync(true) 在同步已运行时是幂等的、什么都不会发生，
+                // 那是"假刷新"。必须 stopSync 打断当前长轮询，再 startSync 发一次新请求，
+                // 服务器才会立刻返回自上次 token 以来的新数据。
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        session.syncService().stopSync()
+                        delay(100)
+                        session.syncService().startSync(true)
+                    }
+                }
+                // 等这一轮同步把数据写进 LiveData
+                delay(900)
                 refreshing = false
             }
         }
