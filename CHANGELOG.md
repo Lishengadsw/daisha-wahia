@@ -1,6 +1,10 @@
 # 版本记录
 
-## v0.12.11 — Android 7 VPN 自身流量修复（当前版本）
+## v0.13.0 — 联系人系统重构 + 群判定根治（当前版本）
+
+- 联系人只认服务端好友并分组；群/私聊改用 m.room.name 判定；圆角卡片点击修复；README 更新。
+
+## v0.12.11 — Android 7 VPN 自身流量修复
 
 - VpnService 加 addAllowedApplication，修复 ZUK 等 Android 7 设备 App 无法访问 homeserver 的问题。
 

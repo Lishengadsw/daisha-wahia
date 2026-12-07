@@ -17,6 +17,10 @@ class RoomPrefsStore(context: Context) {
     fun isDismissed(roomId: String): Boolean = prefs.getBoolean("dismissed:$roomId", false)
     fun setDismissed(roomId: String, value: Boolean = true) = prefs.edit().putBoolean("dismissed:$roomId", value).apply()
 
+    /** 已确认的 2 人私聊房（服务端成员数为 2 但缺 m.direct 标记的历史房）。 */
+    fun isKnownPrivate(roomId: String): Boolean = prefs.getBoolean("priv:$roomId", false)
+    fun setKnownPrivate(roomId: String, value: Boolean = true) = prefs.edit().putBoolean("priv:$roomId", value).apply()
+
     /** 服务端 joined_rooms 缓存：校验失败时用上次成功的结果过滤幽灵房。 */
     var joinedRoomsCache: Set<String>
         get() = prefs.getStringSet("joined_cache", emptySet()) ?: emptySet()

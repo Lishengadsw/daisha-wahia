@@ -5,6 +5,8 @@ import com.lanileigh.astrbotchat.settings.AccountStore
 import com.lanileigh.astrbotchat.settings.SavedAccount
 import org.matrix.android.sdk.api.Matrix
 import org.matrix.android.sdk.api.MatrixConfiguration
+import org.matrix.android.sdk.api.SyncConfig
+import org.matrix.android.sdk.api.session.sync.filter.SyncFilterParams
 
 class MatrixApplication : Application() {
 
@@ -16,7 +18,15 @@ class MatrixApplication : Application() {
         matrix = Matrix(
             this,
             MatrixConfiguration(
-                roomDisplayNameFallbackProvider = RoomDisplayNameFallbackProviderImpl()
+                roomDisplayNameFallbackProvider = RoomDisplayNameFallbackProviderImpl(),
+                // 关闭成员懒加载：默认只同步「发过言」的成员，导致 3 人群只报 2 人，
+                // 群聊/私聊判断和成员数都会出错。房间数量很少，全量成员代价可接受。
+                syncConfig = SyncConfig(
+                    syncFilterParams = SyncFilterParams(
+                        lazyLoadMembersForStateEvents = false,
+                        lazyLoadMembersForMessageEvents = false,
+                    )
+                ),
             )
         )
         MatrixHolder.matrix = matrix

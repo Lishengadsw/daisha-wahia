@@ -52,4 +52,26 @@ object MatrixRoomApi {
             null
         }
     }
+
+    /** 查房间真实已加入成员（服务端权威），用于区分私聊/群聊。 */
+    suspend fun fetchJoinedMemberIds(homeserver: String, token: String, roomId: String): Set<String>? =
+        withContext(Dispatchers.IO) {
+            try {
+                // 只编码冒号；'!' 必须保留原样，否则服务端 404/400
+                val encoded = roomId.replace(":", "%3A")
+                val url = homeserver.trimEnd('/') + "/_matrix/client/v3/rooms/$encoded/joined_members"
+                val request = Request.Builder().url(url)
+                    .header("Authorization", "Bearer $token").get().build()
+                client.newCall(request).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) return@withContext null
+                    val joined = runCatching { JSONObject(body).optJSONObject("joined") }.getOrNull()
+                        ?: return@withContext null
+                    (0 until joined.length()).mapNotNull { joined.names()?.optString(it) }.toSet()
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "joined_members failed: ${t.javaClass.simpleName}")
+                null
+            }
+        }
 }

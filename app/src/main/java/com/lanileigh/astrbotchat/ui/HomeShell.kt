@@ -242,6 +242,21 @@ fun HomeShell(
     }
 }
 
+/**
+ * 2 人房判定：SDK 的 isDirect 依赖账号 m.direct 标记，早期建的私聊可能没标记，
+ * 会被误当群聊。这里用「除自己外只有 1 个成员」兜底，两种数据任一命中即视为私聊。
+ */
+private data class Trio(val userId: String, val room: RoomSummary)
+
+/**
+ * 群聊判定：以服务端真实的 m.room.name 事件为准。
+ * RoomSummary.name 就是该事件的内容（空串表示没有命名）。
+ * 私聊不会设置房间名，SDK 的 displayName 是本地合成的对方昵称，不能用它判断。
+ * isDirect 依赖 m.direct 标记，早期房间可能缺失，因此只作辅助。
+ */
+private fun isGroupRoom(room: RoomSummary): Boolean =
+    !room.isDirect && room.name.isNotBlank()
+
 /** 私聊标题用 Matrix 用户名（@ 之前、: 之前的部分），不用带 emoji 的显示名。 */
 private fun usernameOf(value: String): String =
     value.substringBefore(':').removePrefix("@").ifBlank { value }
@@ -304,7 +319,7 @@ private fun RoomListTab(
             val peerId = if (room.isDirect) room.directUserId else null
             RoomRow(
                 room, avatarStore,
-                isGroup = !room.isDirect,
+                isGroup = isGroupRoom(room),
                 peerName = peerId,
                 pinned = roomPrefs.isPinned(room.roomId),
                 muted = roomPrefs.isMuted(room.roomId),
@@ -514,29 +529,29 @@ private fun ContactsTab(
         friendsLoaded = true
     }
 
-    // 本地双人房推导：RoomSummary 字段由 SDK 同步维护，直接读，无需异步 IO
-    val directRooms = remember(rooms) {
-        rooms.mapNotNull { room ->
-            val peer = if (room.isDirect) room.directUserId else room.otherMemberIds.singleOrNull()
-            peer?.let { room to it }
+    // 联系人 = 服务端好友关系（唯一真源）。
+    // 不再把「本地双人房」混进来：那是消息列表的概念，混入会导致
+    // 同一个人在联系人里既像好友又像私聊，语义混乱。
+    // 每个好友若已有私聊房就带出来，点进去直接进房；没有就现建。
+    val directByUser = remember(rooms) {
+        rooms.filter { it.isDirect }.mapNotNull { room ->
+            room.directUserId?.let { it to room }
+        }.toMap()
+    }
+    // 好友分组：服务端好友，唯一真源
+    val friendEntries = remember(friends, directByUser) {
+        friends.distinctBy { it.userId }.map { f ->
+            Triple(f.userId, f.name, directByUser[f.userId])
         }
     }
-
-    // 合并：好友优先（带 name），双人房里不在好友列表的也显示（兜底）
-    val directByUser = directRooms.associateBy { it.second }
-    val entries = remember(friends, directRooms) {
-        val result = mutableListOf<Triple<String, String, RoomSummary?>>()
-        friends.forEach { f ->
-            result.add(Triple(f.userId, f.name, directByUser[f.userId]?.first))
-        }
-        directRooms.forEach { (room, uid) ->
-            if (friends.none { it.userId == uid }) {
-                result.add(Triple(uid, usernameOf(uid), room))
-            }
-        }
-        // 强制按 userId 去重：好友与双人房可能同时贡献同一人，
-        // 重复 key 会让 LazyColumn 抛 IllegalArgumentException 直接闪退。
-        result.distinctBy { it.first }.toList()
+    // 最近会话分组：有私聊房但尚未加好友的人（如 bot 人格），单列且不混入好友
+    val strangerEntries = remember(rooms, friends) {
+        val friendIds = friends.map { it.userId }.toSet()
+        rooms.filter { it.isDirect }
+            .mapNotNull { room -> room.directUserId?.let { Trio(it, room) } }
+            .filter { it.userId !in friendIds }
+            .distinctBy { it.userId }
+            .map { Triple(it.userId, usernameOf(it.userId), it.room) }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -552,7 +567,13 @@ private fun ContactsTab(
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(items = entries, key = { triple: Triple<String, String, RoomSummary?> -> triple.first }) { (userId, name, room) ->
+            if (friendEntries.isNotEmpty()) {
+                item(key = "hdr_friends") {
+                    Text("我的好友（${friendEntries.size}）", color = InkSecondary,
+                        style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                }
+            }
+            items(items = friendEntries, key = { triple: Triple<String, String, RoomSummary?> -> "f_" + triple.first }) { (userId, name, room) ->
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -573,14 +594,36 @@ private fun ContactsTab(
                     Column(Modifier.weight(1f)) {
                         Text(usernameOf(name), color = InkPrimary, fontWeight = FontWeight.Medium)
                         Text(
-                            if (!friendsLoaded || friends.any { it.userId == userId }) "好友" else "私聊",
+                            if (room != null) "点击进入聊天" else "点击发起聊天",
                             color = InkSecondary, style = MaterialTheme.typography.labelSmall
                         )
                     }
                     // 头像取自 Matrix 用户资料，不再本地指定
                 }
             }
-            if (entries.isEmpty()) {
+            if (strangerEntries.isNotEmpty()) {
+                item(key = "hdr_recent") {
+                    Text("最近会话（未加好友）", color = InkSecondary,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp))
+                }
+                items(items = strangerEntries, key = { triple: Triple<String, String, RoomSummary?> -> "s_" + triple.first }) { (userId, name, room) ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { room?.let { onOpen(it, userId) } }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MatrixAvatar(session = session, userId = userId, name = usernameOf(name), size = 46.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(usernameOf(name), color = InkPrimary, fontWeight = FontWeight.Medium)
+                            Text("来自会话，未添加好友", color = InkSecondary,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+            if (friendEntries.isEmpty() && strangerEntries.isEmpty()) {
                 item { Text("还没有好友。点「添加好友」发起请求。", Modifier.padding(24.dp), color = InkSecondary) }
             }
         }
@@ -788,13 +831,14 @@ private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion:
     // 同步推导：用 SDK 同步字段，显示信任 LiveData，只排除用户主动退出的房
     val groupRooms = remember(rooms, prefsVersion) {
         rooms.filter { room ->
-            !room.isDirect && !roomPrefs.isDismissed(room.roomId)
+            isGroupRoom(room) && !roomPrefs.isDismissed(room.roomId)
         }
     }
 
     Column(Modifier.fillMaxSize()) {
         Card(
-            modifier = Modifier.fillMaxWidth().padding(12.dp).clickable(onClick = onCreate),
+            onClick = onCreate,
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
             colors = CardDefaults.cardColors(containerColor = MilkTea),
             shape = RoundedCornerShape(18.dp)
         ) {
