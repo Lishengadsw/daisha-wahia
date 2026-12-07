@@ -234,9 +234,10 @@ private fun usernameOf(value: String): String =
 @Composable
 private fun RoomListTab(session: Session, avatarStore: AvatarStore, avatarVersion: Int, onOpen: (RoomSummary, String?) -> Unit) {
     val rooms by session.roomService()
-        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN) })
+        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
         .observeAsState(emptyList())
     var meta by remember { mutableStateOf<Map<String, RoomMeta>>(emptyMap()) }
+    val scope = rememberCoroutineScope()
 
     val roomIdsKey = remember(rooms) { rooms.map { it.roomId }.sorted().joinToString("|") }
     LaunchedEffect(roomIdsKey) {
@@ -275,8 +276,28 @@ private fun RoomListTab(session: Session, avatarStore: AvatarStore, avatarVersio
     ) {
         items(rooms, key = { it.roomId }) { room ->
             val m = meta[room.roomId]
-            RoomRow(room, avatarStore, isGroup = m?.isGroup ?: !room.isDirect, peerName = m?.peerName) {
-                onOpen(room, m?.peerName)
+            val isInvite = room.membership == Membership.INVITE
+            RoomRow(
+                room, avatarStore,
+                isGroup = m?.isGroup ?: !room.isDirect,
+                peerName = m?.peerName,
+                isInvite = isInvite,
+                onAccept = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            runCatching { session.roomService().joinRoom(room.roomId) }
+                        }
+                    }
+                },
+                onReject = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            runCatching { session.roomService().leaveRoom(room.roomId) }
+                        }
+                    }
+                }
+            ) {
+                if (!isInvite) onOpen(room, m?.peerName)
             }
         }
         if (rooms.isEmpty()) {
@@ -297,9 +318,12 @@ private fun RoomRow(
     avatarStore: AvatarStore,
     isGroup: Boolean,
     peerName: String? = null,
+    isInvite: Boolean = false,
+    onAccept: () -> Unit = {},
+    onReject: () -> Unit = {},
     onClick: () -> Unit,
 ) {
-    val preview = room.latestPreviewableEvent?.root?.getClearContent()?.get("body") as? String
+    val preview = if (isInvite) "邀请你加入聊天" else room.latestPreviewableEvent?.root?.getClearContent()?.get("body") as? String
     val roomName = room.displayName ?: room.roomId
     val title = if (!isGroup && peerName != null) usernameOf(peerName!!) else roomName
     val avatarName = if (isGroup) roomName else (peerName?.let { usernameOf(it) } ?: roomName)
@@ -331,11 +355,17 @@ private fun RoomRow(
             )
             Text(
                 preview?.takeIf { it.isNotBlank() } ?: "还没有消息",
-                color = InkSecondary,
+                color = if (isInvite) Caramel else InkSecondary,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+        if (isInvite) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onReject) { Text("拒绝", color = InkSecondary) }
+                TextButton(onClick = onAccept) { Text("接受", color = Caramel) }
+            }
         }
     }
 }
@@ -350,7 +380,7 @@ private fun ContactsTab(
     onAvatar: (String) -> Unit,
 ) {
     val rooms by session.roomService()
-        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN) })
+        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
         .observeAsState(emptyList())
     val scope = rememberCoroutineScope()
     val token = session.sessionParams.credentials.accessToken
@@ -472,7 +502,7 @@ private fun ContactsTab(
 private suspend fun findOrCreateDirectRoom(session: Session, peerId: String): String? = withContext(Dispatchers.IO) {
     // 先找已有双人房
     val summaries = runCatching {
-        session.roomService().getRoomSummaries(roomSummaryQueryParams { memberships = listOf(Membership.JOIN) })
+        session.roomService().getRoomSummaries(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
     }.getOrNull().orEmpty()
     for (room in summaries) {
         // 关键：把 INVITE 也算进来。否则「已邀请但对方未接受」的房间会被当成不存在，
@@ -624,7 +654,7 @@ private fun FriendRequestsDialog(token: String, onDismiss: () -> Unit, onChanged
 @Composable
 private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion: Int, onCreate: () -> Unit, onOpen: (RoomSummary) -> Unit) {
     val rooms by session.roomService()
-        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN) })
+        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
         .observeAsState(emptyList())
     val scope = rememberCoroutineScope()
     var groupRooms by remember { mutableStateOf<List<RoomSummary>>(emptyList()) }
