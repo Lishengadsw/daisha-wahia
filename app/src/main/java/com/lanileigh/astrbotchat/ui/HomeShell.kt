@@ -100,6 +100,15 @@ fun HomeShell(
     val store = remember { EasyTierStore(context) }
     val avatarStore = remember { AvatarStore(context) }
 
+    // 等黛莎网络连上后再预加载好友列表（提前加载会因 VPN 未就绪而超时）
+    val netState by EasyTierController.state.collectAsState()
+    LaunchedEffect(session, netState is EasyTierState.Connected) {
+        if (netState !is EasyTierState.Connected) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            FriendCache.load(session.sessionParams.credentials.accessToken, force = true)
+        }
+    }
+
     if (showSettings) {
         SettingsScreen(
             session = session,
@@ -160,6 +169,7 @@ fun HomeShell(
                 }
                 1 -> ContactsTab(
                     session = session,
+                    netConnected = netState is EasyTierState.Connected,
                     avatarStore = avatarStore,
                     avatarVersion = avatarVersion,
                     onOpen = { room, peer ->
@@ -345,16 +355,44 @@ private fun RoomRow(
     }
 }
 
-/** 好友列表进程内缓存：进页面先用缓存立即渲染，后台再静默刷新，避免每次都等网络。 */
+/**
+ * 好友列表进程内缓存：App 进入主页即预加载，联系人页直接用缓存秒开。
+ * 缓存有效期 60 秒，过期或切换账号时后台刷新；刷新失败保留旧数据。
+ */
 private object FriendCache {
+    private const val TTL_MS = 60_000L
     var token: String = ""
     var friends: List<FriendsApi.Friend> = emptyList()
     var loadedAt: Long = 0L
+    private var loading = false
+
+    fun isFresh(t: String): Boolean =
+        token == t && loadedAt > 0 && System.currentTimeMillis() - loadedAt < TTL_MS
+
+    suspend fun load(t: String, force: Boolean = false): List<FriendsApi.Friend>? {
+        if (!force && isFresh(t)) return friends
+        if (loading && token == t) return null
+        loading = true
+        try {
+            when (val r = FriendsApi.list(t)) {
+                is FriendsApi.Result.Ok -> {
+                    token = t
+                    friends = r.data
+                    loadedAt = System.currentTimeMillis()
+                    return r.data
+                }
+                is FriendsApi.Result.Failed -> return null  // 失败保留旧缓存
+            }
+        } finally {
+            loading = false
+        }
+    }
 }
 
 @Composable
 private fun ContactsTab(
     session: Session,
+    netConnected: Boolean,
     avatarStore: AvatarStore,
     avatarVersion: Int,
     onOpen: (RoomSummary, String) -> Unit,
@@ -377,17 +415,17 @@ private fun ContactsTab(
     var refresh by remember { mutableStateOf(0) }
 
     // 服务端好友列表（API 失败时静默回退到双人房推导）
-    LaunchedEffect(token, refresh) {
-        // 后台静默刷新，不把 friendsLoaded 置回 false，避免标签闪烁
-        when (val r = FriendsApi.list(token)) {
-            is FriendsApi.Result.Ok -> {
-                friends = r.data
-                FriendCache.token = token
-                FriendCache.friends = r.data
-                FriendCache.loadedAt = System.currentTimeMillis()
-            }
-            is FriendsApi.Result.Failed -> Unit  // 失败时保留缓存，不闪空
+    LaunchedEffect(token, refresh, netConnected) {
+        // 启动时已预加载；这里确保网络就绪且缓存就绪后同步到本地 state
+        if (!netConnected) {
+            // 网络未就绪时先用缓存（可能为空），等网络好了下面的 LaunchedEffect 会回来
+            friends = FriendCache.friends
+            return@LaunchedEffect
         }
+        val result = withContext(Dispatchers.IO) {
+            FriendCache.load(token, force = refresh > 0)
+        }
+        friends = result ?: FriendCache.friends
         friendsLoaded = true
     }
 
