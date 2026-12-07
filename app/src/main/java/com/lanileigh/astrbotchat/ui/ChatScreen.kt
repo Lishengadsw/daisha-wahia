@@ -554,6 +554,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
         RoomInfoSheet(
             session = session,
             roomId = roomId,
+            isGroup = isGroup,
             onDismiss = { showRoomInfo = false },
             onLeft = { showRoomInfo = false; onBack() }
         )

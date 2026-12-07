@@ -424,14 +424,27 @@ private fun RoomListTab(
                         showToast(context, if (v) "已免打扰" else "已取消免打扰")
                     }) { Text(if (roomPrefs.isMuted(room.roomId)) "取消免打扰" else "免打扰", color = Caramel) }
                     TextButton(onClick = {
-                        roomPrefs.setDismissed(room.roomId)
+                        val target = menuRoom ?: return@TextButton
+                        val group = isGroupRoom(target)
+                        roomPrefs.setDismissed(target.roomId)
                         prefsVersion++
                         scope.launch {
-                            withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(room.roomId) } }
+                            // 群聊：真正退出房间；私聊：只做本地隐藏，不 leaveRoom，
+                            // 否则对方会看到"你已退出"，那不是私聊该有的行为。
+                            if (group) {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { session.roomService().leaveRoom(target.roomId) }
+                                }
+                            }
                             menuRoom = null
-                            showToast(context, "已退出会话")
+                            showToast(context, if (group) "已退出群聊" else "已删除会话")
                         }
-                    }) { Text("退出会话", color = Danger) }
+                    }) {
+                        Text(
+                            if (menuRoom?.let { isGroupRoom(it) } == true) "退出群聊" else "删除会话",
+                            color = Danger
+                        )
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { menuRoom = null }) { Text("关闭") } }
