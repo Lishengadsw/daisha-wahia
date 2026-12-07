@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -63,6 +64,7 @@ import com.lanileigh.astrbotchat.easytier.EasyTierController
 import com.lanileigh.astrbotchat.easytier.EasyTierState
 import com.lanileigh.astrbotchat.easytier.EasyTierStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.matrix.android.sdk.api.session.Session
@@ -130,6 +132,28 @@ fun HomeShell(
         return
     }
 
+    // 房间列表在顶层订阅一次，三个 tab 共用。
+    // 各 tab 自己 observeAsState(emptyList()) 会导致切 tab 时首帧是空列表 → 列表闪一下才出现，
+    // 订阅上移后数据源跨 tab 保持不变，从结构上消除闪烁。
+    val rooms by session.roomService()
+        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
+        .observeAsState(emptyList())
+
+    // 下拉刷新：触发一次同步，并让联系人重新拉取好友列表
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshSignal by remember { mutableStateOf(0) }
+    val refreshAction: () -> Unit = {
+        if (!refreshing) {
+            refreshing = true
+            refreshSignal++
+            scope.launch {
+                runCatching { session.syncService().startSync(true) }
+                delay(1200)
+                refreshing = false
+            }
+        }
+    }
+
     if (openRoomId != null) {
         ChatScreen(
             session = session,
@@ -194,15 +218,27 @@ fun HomeShell(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
-                0 -> RoomListTab(
-                    session, avatarStore, avatarVersion,
+                0 -> PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = refreshAction,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    RoomListTab(
+                    session, rooms, avatarStore, avatarVersion,
                     netConnected = netState is EasyTierState.Connected
                 ) { room, peer ->
                     openRoomId = room.roomId
                     openRoomTitle = peer?.let { usernameOf(it) } ?: (room.displayName ?: room.roomId)
                 }
-                1 -> ContactsTab(
+                }
+                1 -> PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = refreshAction,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    ContactsTab(
                     session = session,
+                    rooms = rooms,
                     netConnected = netState is EasyTierState.Connected,
                     avatarStore = avatarStore,
                     avatarVersion = avatarVersion,
@@ -212,11 +248,19 @@ fun HomeShell(
                     onAvatar = { userId ->
                         avatarTargetUserId = userId
                         showAvatarPicker = true
-                    }
-                )
-                2 -> GroupsTab(session, avatarStore, avatarVersion, onCreate = { showCreate = true }) { room ->
+                    },
+                    refreshSignal = refreshSignal
+                    )
+                }
+                2 -> PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = refreshAction,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    GroupsTab(session, rooms, avatarStore, avatarVersion, onCreate = { showCreate = true }) { room ->
                     openRoomId = room.roomId
                     openRoomTitle = room.displayName ?: room.roomId
+                }
                 }
                 else -> MeTab(
                     session = session,
@@ -285,15 +329,13 @@ private fun usernameOf(value: String): String =
 @Composable
 private fun RoomListTab(
     session: Session,
+    rooms: List<RoomSummary>,
     avatarStore: AvatarStore,
     avatarVersion: Int,
     netConnected: Boolean,
     onOpen: (RoomSummary, String?) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val rooms by session.roomService()
-        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
-        .observeAsState(emptyList())
     val scope = rememberCoroutineScope()
     val roomPrefs = remember { RoomPrefsStore(context) }
     var prefsVersion by remember { mutableStateOf(0) }
@@ -513,15 +555,14 @@ private object FriendCache {
 @Composable
 private fun ContactsTab(
     session: Session,
+    rooms: List<RoomSummary>,
     netConnected: Boolean,
     avatarStore: AvatarStore,
     avatarVersion: Int,
     onOpenProfile: (String, String, RoomSummary?, Boolean) -> Unit,
     onAvatar: (String) -> Unit,
+    refreshSignal: Int = 0,
 ) {
-    val rooms by session.roomService()
-        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
-        .observeAsState(emptyList())
     val scope = rememberCoroutineScope()
     val token = session.sessionParams.credentials.accessToken
 
@@ -535,7 +576,7 @@ private fun ContactsTab(
     var refresh by remember { mutableStateOf(0) }
 
     // 服务端好友列表（API 失败时静默回退到双人房推导）
-    LaunchedEffect(token, refresh, netConnected) {
+    LaunchedEffect(token, refresh, netConnected, refreshSignal) {
         // 启动时已预加载；这里确保网络就绪且缓存就绪后同步到本地 state
         if (!netConnected) {
             // 网络未就绪时先用缓存（可能为空），等网络好了下面的 LaunchedEffect 会回来
@@ -543,7 +584,7 @@ private fun ContactsTab(
             return@LaunchedEffect
         }
         val result = withContext(Dispatchers.IO) {
-            FriendCache.load(token, force = refresh > 0)
+            FriendCache.load(token, force = refresh > 0 || refreshSignal > 0)
         }
         friends = result ?: FriendCache.friends
         friendsLoaded = true
@@ -855,11 +896,8 @@ private fun FriendRequestsDialog(token: String, onDismiss: () -> Unit, onChanged
 
 
 @Composable
-private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion: Int, onCreate: () -> Unit, onOpen: (RoomSummary) -> Unit) {
+private fun GroupsTab(session: Session, rooms: List<RoomSummary>, avatarStore: AvatarStore, avatarVersion: Int, onCreate: () -> Unit, onOpen: (RoomSummary) -> Unit) {
     val scope = rememberCoroutineScope()
-    val rooms by session.roomService()
-        .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
-        .observeAsState(emptyList())
     val context = androidx.compose.ui.platform.LocalContext.current
     val roomPrefs = remember { RoomPrefsStore(context) }
     var prefsVersion by remember { mutableStateOf(0) }
