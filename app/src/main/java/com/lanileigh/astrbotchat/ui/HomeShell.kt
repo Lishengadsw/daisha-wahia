@@ -676,17 +676,10 @@ private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion:
     val rooms by session.roomService()
         .getRoomSummariesLive(roomSummaryQueryParams { memberships = listOf(Membership.JOIN, Membership.INVITE) })
         .observeAsState(emptyList())
-    val scope = rememberCoroutineScope()
-    var groupRooms by remember { mutableStateOf<List<RoomSummary>>(emptyList()) }
-
-    LaunchedEffect(rooms.size) {
-        groupRooms = withContext(Dispatchers.IO) {
-            rooms.filter { room ->
-                val count = runCatching {
-                    session.getRoom(room.roomId)?.membershipService()?.getNumberOfJoinedMembers()
-                }.getOrNull() ?: 0
-                count > 2
-            }
+    // 同步推导：用 RoomSummary 的 SDK 同步字段，不再异步查成员（消除闪烁）
+    val groupRooms = remember(rooms) {
+        rooms.filter { room ->
+            !room.isDirect && (room.joinedMembersCount ?: 0) > 2
         }
     }
 
