@@ -170,8 +170,20 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
         }
     }
 
+    // 进入聊天页、以及每次收到新消息时都标记已读：
+    // 这样会话列表的未读红点（room.notificationCount）会随已读回执自动归零。
     LaunchedEffect(events.size) {
-        if (events.isNotEmpty()) runCatching { listState.scrollToItem(events.lastIndex) }
+        if (events.isEmpty()) return@LaunchedEffect
+        runCatching { listState.scrollToItem(events.lastIndex) }
+        // 已读回执 + 已读标记一起发，SDK 更新本地数据库后 LiveData 自动刷新会话列表
+        runCatching { room?.readService()?.markAsRead() }
+    }
+    // 离开聊天页时再兜底标记一次，避免最后一条来不及标记
+    DisposableEffect(roomId) {
+        onDispose {
+            val r = room
+            if (r != null) scope.launch { runCatching { r.readService().markAsRead() } }
+        }
     }
 
     // 先选后发：选图只加入待发列表，点发送时才真正上传，可继续加文字

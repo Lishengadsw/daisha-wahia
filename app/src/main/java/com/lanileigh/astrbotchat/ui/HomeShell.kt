@@ -264,31 +264,30 @@ private fun RoomListTab(
     var menuRoom by remember { mutableStateOf<RoomSummary?>(null) }
     // 服务端真实加入的房间（null=尚未校验）。SDK 本地会残留已 leave 的空房间，
     // 用服务端 joined_rooms 作为权威数据源过滤，避免幽灵空房间。
-    var serverJoined by remember { mutableStateOf<Set<String>?>(roomPrefs.joinedRoomsCache.takeIf { it.isNotEmpty() }) }
     val token = session.sessionParams.credentials.accessToken
     val homeserver = session.sessionParams.homeServerUrl ?: ""
-    LaunchedEffect(token, netConnected) {
-        val server = MatrixRoomApi.fetchJoinedRooms(homeserver, token)
-        if (server != null) {
-            roomPrefs.joinedRoomsCache = server
-            serverJoined = server
-            // 数据源根治：本地有但服务端已不存在的房间，调 leave 让 SDK 清除本地记录
-            rooms.filter { it.membership == Membership.JOIN && it.roomId !in server }
-                .forEach { ghost ->
-                    withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(ghost.roomId) } }
-                }
-        } else if (serverJoined == null) {
-            serverJoined = roomPrefs.joinedRoomsCache
-        }
+    // 服务端真实房间列表（只用于清理，不用于过滤显示）
+    var serverJoined by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(token) {
+        val server = MatrixRoomApi.fetchJoinedRooms(homeserver, token) ?: return@LaunchedEffect
+        roomPrefs.joinedRoomsCache = server
+        serverJoined = server
+    }
+    // 清理幽灵房：依赖 rooms，保证房间列表加载后再比对（之前只依赖 token，
+    // 在 rooms 还是空列表时跑完，什么都没清掉——这是之前的 bug）。
+    LaunchedEffect(serverJoined, rooms.size) {
+        val server = serverJoined ?: return@LaunchedEffect
+        rooms.filter { it.membership == Membership.JOIN && it.roomId !in server }
+            .forEach { ghost ->
+                withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(ghost.roomId) } }
+            }
     }
     // 消息列表只显示已加入的房间。Matrix 房间邀请不作为消息展示——
     // 好友邀请统一走联系人页的「好友请求」（服务端好友 API，稳定可靠）。
     // 这样也彻底避免 SDK 本地残留 INVITE 变成幽灵邀请卡列表。
-    val visibleRooms = remember(rooms, prefsVersion, serverJoined) {
+    val visibleRooms = remember(rooms, prefsVersion) {
         rooms.filter { room ->
-            room.membership == Membership.JOIN &&
-            !roomPrefs.isDismissed(room.roomId) &&
-            serverJoined?.contains(room.roomId) == true
+            room.membership == Membership.JOIN && !roomPrefs.isDismissed(room.roomId)
         }.sortedWith(compareByDescending<RoomSummary> { roomPrefs.isPinned(it.roomId) }
             .thenByDescending { it.latestPreviewableEvent?.root?.originServerTs ?: 0L })
     }
@@ -300,10 +299,12 @@ private fun RoomListTab(
     ) {
         items(visibleRooms, key = { it.roomId }) { room ->
             // RoomSummary 的 these 字段由 SDK 同步维护，直接用，无需异步查成员（消除闪烁）
-            val peerId = if (room.isDirect) room.directUserId else room.otherMemberIds.singleOrNull()
+            // isDirect 是 SDK 最稳定的字段：direct=私聊，否则群聊。
+            // 不用 joinedMembersCount 判断——成员列表 lazy 加载时它会偏小（3人房报2人）。
+            val peerId = if (room.isDirect) room.directUserId else null
             RoomRow(
                 room, avatarStore,
-                isGroup = !room.isDirect && (room.joinedMembersCount ?: 0) > 2,
+                isGroup = !room.isDirect,
                 peerName = peerId,
                 pinned = roomPrefs.isPinned(room.roomId),
                 muted = roomPrefs.isMuted(room.roomId),
@@ -349,7 +350,6 @@ private fun RoomListTab(
                         prefsVersion++
                         scope.launch {
                             withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(room.roomId) } }
-                            serverJoined = MatrixRoomApi.fetchJoinedRooms(homeserver, token) ?: serverJoined
                             menuRoom = null
                             showToast(context, "已退出会话")
                         }
@@ -772,19 +772,22 @@ private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion:
     val roomPrefs = remember { RoomPrefsStore(context) }
     var prefsVersion by remember { mutableStateOf(0) }
     var menuRoom by remember { mutableStateOf<RoomSummary?>(null) }
-    var serverJoined by remember { mutableStateOf<Set<String>?>(null) }
     val token = session.sessionParams.credentials.accessToken
     val homeserver = session.sessionParams.homeServerUrl ?: ""
-    LaunchedEffect(token) {
-        serverJoined = MatrixRoomApi.fetchJoinedRooms(homeserver, token) ?: return@LaunchedEffect
+    // 预加载成员列表：SDK 默认 lazy loading，joinedMembersCount 可能不准（3人房显示2人），
+    // 导致群聊判断错误。启动时补全，LiveData 更新后自动重算。
+    LaunchedEffect(rooms.size) {
+        withContext(Dispatchers.IO) {
+            rooms.filter { it.membership == Membership.JOIN }.forEach { r ->
+                runCatching { session.getRoom(r.roomId)?.membershipService()?.loadRoomMembersIfNeeded() }
+            }
+        }
     }
 
-    // 同步推导：用 RoomSummary 的 SDK 同步字段；过滤掉服务端已不存在的幽灵群
-    val groupRooms = remember(rooms, prefsVersion, serverJoined) {
+    // 同步推导：用 SDK 同步字段，显示信任 LiveData，只排除用户主动退出的房
+    val groupRooms = remember(rooms, prefsVersion) {
         rooms.filter { room ->
-            !room.isDirect && (room.joinedMembersCount ?: 0) > 2 &&
-            !roomPrefs.isDismissed(room.roomId) &&
-            serverJoined?.contains(room.roomId) == true
+            !room.isDirect && !roomPrefs.isDismissed(room.roomId)
         }
     }
 
@@ -829,7 +832,6 @@ private fun GroupsTab(session: Session, avatarStore: AvatarStore, avatarVersion:
                         prefsVersion++
                         scope.launch {
                             withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(room.roomId) } }
-                            serverJoined = MatrixRoomApi.fetchJoinedRooms(homeserver, token) ?: serverJoined
                             menuRoom = null
                             showToast(context, "已退出群聊")
                         }
@@ -858,7 +860,10 @@ private fun GroupRow(room: RoomSummary, onLongClick: () -> Unit = {}, onClick: (
         Spacer(Modifier.width(12.dp))
         Column {
             Text(name, color = InkPrimary, fontWeight = FontWeight.Medium, maxLines = 1)
-            Text("$memberCount 位成员", color = InkSecondary, style = MaterialTheme.typography.labelSmall)
+            Text(
+                if (memberCount >= 2) "$memberCount 位成员" else "群聊",
+                color = InkSecondary, style = MaterialTheme.typography.labelSmall
+            )
         }
     }
 }
