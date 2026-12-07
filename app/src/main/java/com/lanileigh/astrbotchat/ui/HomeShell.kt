@@ -92,6 +92,7 @@ fun HomeShell(
 ) {
     var tab by remember { mutableStateOf(0) }
     var openRoomId by remember { mutableStateOf<String?>(null) }
+    var profileTarget by remember { mutableStateOf<ProfileTarget?>(null) }
     var openRoomTitle by remember { mutableStateOf("") }
     var showNetwork by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
@@ -139,6 +140,30 @@ fun HomeShell(
         return
     }
 
+    profileTarget?.let { target ->
+        ContactProfileScreen(
+            session = session,
+            userId = target.userId,
+            displayName = target.name,
+            isFriend = target.isFriend,
+            hasRoom = target.room != null,
+            onBack = { profileTarget = null },
+            onSendMessage = {
+                profileTarget = null
+                scope.launch {
+                    val roomId = target.room?.roomId
+                        ?: withContext(Dispatchers.IO) { findOrCreateDirectRoom(session, target.userId) }
+                    roomId?.let {
+                        openRoomId = it
+                        openRoomTitle = usernameOf(target.userId)
+                    }
+                }
+            },
+            onRemoved = { profileTarget = null }
+        )
+        return
+    }
+
     Scaffold(
         containerColor = CreamBg,
         topBar = {
@@ -179,21 +204,8 @@ fun HomeShell(
                     netConnected = netState is EasyTierState.Connected,
                     avatarStore = avatarStore,
                     avatarVersion = avatarVersion,
-                    onOpen = { room, peer ->
-                        openRoomId = room.roomId
-                        openRoomTitle = usernameOf(peer)
-                    },
-                    onOpenFriend = { friend ->
-                        // 找已有的双人房；没有就建一个并邀请，然后进聊天页
-                        scope.launch {
-                            val existing = withContext(Dispatchers.IO) {
-                                findOrCreateDirectRoom(session, friend.userId)
-                            }
-                            existing?.let {
-                                openRoomId = it
-                                openRoomTitle = usernameOf(friend.userId)
-                            }
-                        }
+                    onOpenProfile = { userId, name, room, isFriend ->
+                        profileTarget = ProfileTarget(userId, name, room, isFriend)
                     },
                     onAvatar = { userId ->
                         avatarTargetUserId = userId
@@ -247,6 +259,13 @@ fun HomeShell(
  * 会被误当群聊。这里用「除自己外只有 1 个成员」兜底，两种数据任一命中即视为私聊。
  */
 private data class Trio(val userId: String, val room: RoomSummary)
+
+private data class ProfileTarget(
+    val userId: String,
+    val name: String,
+    val room: RoomSummary?,
+    val isFriend: Boolean,
+)
 
 /**
  * 群聊判定：以服务端真实的 m.room.name 事件为准。
@@ -495,8 +514,7 @@ private fun ContactsTab(
     netConnected: Boolean,
     avatarStore: AvatarStore,
     avatarVersion: Int,
-    onOpen: (RoomSummary, String) -> Unit,
-    onOpenFriend: (FriendsApi.Friend) -> Unit,
+    onOpenProfile: (String, String, RoomSummary?, Boolean) -> Unit,
     onAvatar: (String) -> Unit,
 ) {
     val rooms by session.roomService()
@@ -559,7 +577,13 @@ private fun ContactsTab(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(onClick = { showAdd = true }, modifier = Modifier.weight(1f)) { Text("添加好友") }
+            Button(
+                onClick = { showAdd = true },
+                modifier = Modifier.weight(1f),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = Caramel, contentColor = androidx.compose.ui.graphics.Color.White
+                )
+            ) { Text("添加好友") }
             OutlinedButton(onClick = { showRequests = true }, modifier = Modifier.weight(1f)) { Text("好友请求") }
         }
         LazyColumn(
@@ -577,10 +601,7 @@ private fun ContactsTab(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            if (room != null) onOpen(room, userId)
-                            else onOpenFriend(FriendsApi.Friend(userId, name))
-                        }
+                        .clickable { onOpenProfile(userId, name, room, true) }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -609,7 +630,7 @@ private fun ContactsTab(
                 }
                 items(items = strangerEntries, key = { triple: Triple<String, String, RoomSummary?> -> "s_" + triple.first }) { (userId, name, room) ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { room?.let { onOpen(it, userId) } }
+                        Modifier.fillMaxWidth().clickable { onOpenProfile(userId, name, room, false) }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

@@ -54,7 +54,8 @@ fun ChatBackgroundPickerSheet(
     val store = remember { ChatBackgroundStore(context) }
     var selected by remember { mutableStateOf(current) }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+    val imagePicker = rememberLauncherForActivityResult(PickImagesContract()) { uris: List<Uri> ->
+        val uri = uris.firstOrNull()
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching {
             context.contentResolver.takePersistableUriPermission(
@@ -124,9 +125,7 @@ fun ChatBackgroundPickerSheet(
             OutlinedButton(
                 onClick = {
                     imagePicker.launch(
-                        androidx.activity.result.PickVisualMediaRequest(
-                            ActivityResultContracts.PickVisualMedia.ImageOnly
-                        )
+                        false
                     )
                 },
                 modifier = Modifier.fillMaxWidth()

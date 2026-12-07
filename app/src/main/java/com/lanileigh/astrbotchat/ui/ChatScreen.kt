@@ -189,15 +189,15 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
     }
 
     // 自定义表情：选一张图存进表情库
-    val customEmojiPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val customEmojiPicker = rememberLauncherForActivityResult(PickImagesContract()) { uris ->
+        val uri = uris.firstOrNull() ?: return@rememberLauncherForActivityResult
         scope.launch {
             withContext(Dispatchers.IO) { emojiStore.add(context, uri) }
             customEmojis = emojiStore.list()
         }
     }
     // 先选后发：选图只加入待发列表，点发送时才真正上传，可继续加文字
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(9)) { uris ->
+    val picker = rememberLauncherForActivityResult(PickImagesContract()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         pendingImages = (pendingImages + uris).distinct().take(9)
         showPlusMenu = false
@@ -327,7 +327,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                 Column(
                     modifier = Modifier.clickable {
                         showPlusMenu = false
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        picker.launch(true)
                     },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -349,7 +349,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, onBack: () -> Un
                     rememberEmoji(emoji)
                 },
                 onAddCustom = {
-                    customEmojiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    customEmojiPicker.launch(false)
                 },
                 onSendCustom = { file ->
                     showEmoji = false
