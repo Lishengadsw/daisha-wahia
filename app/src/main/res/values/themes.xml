@@ -1,3 +1,11 @@
 <resources>
-    <style name="Theme.AstrBotChat" parent="android:Theme.Material.Light.NoActionBar" />
+    <!--
+        启动窗口背景：系统在 Activity 首帧绘制前显示 windowBackground。
+        默认是纯白，会让"点开图标到开屏动画出现"之间出现一段刺眼的白屏。
+        这里用品牌奶油色，视觉上衔接开屏动画与深色壁纸。
+    -->
+    <style name="Theme.AstrBotChat" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/boot_background</item>
+        <item name="android:colorBackground">@color/boot_background</item>
+    </style>
 </resources>

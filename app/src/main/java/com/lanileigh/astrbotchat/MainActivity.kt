@@ -40,10 +40,25 @@ private fun AppEntry() {
         com.lanileigh.astrbotchat.ui.FontState.loadFrom(prefs.getFloat("font_scale", 1.0f))
     }
     var splash by remember { mutableStateOf(true) }
-    Box(Modifier.fillMaxSize()) {
-        MatrixRoot()
-        if (splash) {
-            SplashScreen(onDone = { splash = false })
+    // 开屏动画必须独占首帧：之前把 MatrixRoot 和 Splash 同时放进 Box，
+    // MatrixRoot 的组合（含 SDK 会话读取、主题、大量 Composable）会阻塞首帧，
+    // 表现就是"启动要卡一会才出现开屏动画"。
+    if (splash) {
+        SplashScreen(onDone = { splash = false })
+    } else {
+        // 开屏播完之后，若后台 SDK 初始化还没完成，显示轻量等待页，
+        // 避免闪一下登录页再跳进主页。
+        var booted by remember { mutableStateOf(MatrixHolder.bootDone) }
+        if (!booted) {
+            LaunchedEffect(Unit) {
+                while (!MatrixHolder.bootDone) kotlinx.coroutines.delay(30)
+                booted = true
+            }
+            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator(color = com.lanileigh.astrbotchat.ui.Caramel)
+            }
+        } else {
+            MatrixRoot()
         }
     }
 }
@@ -61,7 +76,9 @@ class MainActivity : ComponentActivity() {
             AppEntry()
         }
         // 启动时自动接入黛莎网络；首次会弹一次系统 VPN 授权。
-        connectNetwork()
+        // 但必须等首帧画完再连：EasyTierStore 走 EncryptedSharedPreferences，
+        // 首次初始化要生成密钥，同步执行会白屏/卡住两秒以上。
+        window.decorView.post { connectNetwork() }
     }
 
     override fun onResume() {

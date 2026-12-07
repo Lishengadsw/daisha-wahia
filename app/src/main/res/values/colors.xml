@@ -1,0 +1,4 @@
+<resources>
+    <!-- 与 Compose 里的 CreamBg（#F5F0E6）一致，避免启动瞬间色差 -->
+    <color name="boot_background">#F5F0E6</color>
+</resources>

@@ -130,7 +130,7 @@ private suspend fun switchAccount(context: android.content.Context, store: Accou
             homeServer = null,
             deviceId = account.deviceId,
         )
-        val restored = MatrixHolder.matrix.authenticationService()
+        val restored = MatrixHolder.awaitMatrix().authenticationService()
             .createSessionFromSso(config, credentials)
         restored.open()
         restored.syncService().startSync(true)
@@ -272,7 +272,7 @@ private fun LoginCard(
                             val config = HomeServerConnectionConfig.Builder()
                                 .withHomeServerUri(Uri.parse(homeserver.trim()))
                                 .build()
-                            val logged = MatrixHolder.matrix.authenticationService().directAuthentication(
+                            val logged = MatrixHolder.awaitMatrix().authenticationService().directAuthentication(
                                 config, username.trim(), password, "daisha-wahia"
                             )
                             logged.open()
