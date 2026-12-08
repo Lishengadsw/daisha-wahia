@@ -4,6 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import com.lanileigh.astrbotchat.R
 
 /**
  * 主题状态：浅色 / 深色 / 跟随系统。
@@ -57,6 +61,12 @@ object FontState {
 
 private fun pick(light: Long, dark: Long): Color =
     Color(if (ThemeState.isDark) dark else light)
+
+/**
+ * 全局楷体（霞鹜文楷，OFL 开源，已按 GB2312 常用字子集化到 3.3MB）。
+ * 所有正文都用它，保证浅/深色主题下字体一致。
+ */
+val KaiTiFontFamily = FontFamily(Font(R.font.lxgw_wenkai, weight = FontWeight.Normal))
 
 /** 奶油色系（浅）/ 暖暗色系（深）。 */
 val CreamBg: Color get() = pick(0xFFF5F0E6, 0xFF1C1A18)

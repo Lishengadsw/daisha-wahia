@@ -9,6 +9,10 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,8 +25,15 @@ import androidx.compose.ui.platform.LocalContext
 import android.content.res.Configuration
 import com.lanileigh.astrbotchat.easytier.EasyTierController
 import com.lanileigh.astrbotchat.easytier.EasyTierStore
+import com.lanileigh.astrbotchat.ui.KaiTiFontFamily
 import com.lanileigh.astrbotchat.ui.MatrixRoot
 import com.lanileigh.astrbotchat.ui.ThemeState
+import com.lanileigh.astrbotchat.ui.CreamBg
+import com.lanileigh.astrbotchat.ui.CreamCard
+import com.lanileigh.astrbotchat.ui.CreamSoft
+import com.lanileigh.astrbotchat.ui.Caramel
+import com.lanileigh.astrbotchat.ui.InkPrimary
+import com.lanileigh.astrbotchat.ui.InkSecondary
 import com.lanileigh.astrbotchat.ui.SplashScreen
 
 @Composable
@@ -77,7 +88,7 @@ class MainActivity : ComponentActivity() {
         }
         super.onCreate(savedInstanceState)
         setContent {
-            AppEntry()
+            ThemedApp { AppEntry() }
         }
         // 启动时自动接入黛莎网络；首次会弹一次系统 VPN 授权。
         // 但必须等首帧画完再连：EasyTierStore 走 EncryptedSharedPreferences，
@@ -106,5 +117,74 @@ class MainActivity : ComponentActivity() {
         } else {
             EasyTierController.connect(this, EasyTierStore(this).load())
         }
+    }
+}
+
+/**
+ * 全局主题包裹：
+ * 1) 所有文字统一用楷体（KaiTiFontFamily）。
+ * 2) 提供完整的 Material3 明暗配色，让 AlertDialog / 按钮 / 输入框
+ *    在深色模式下自动变深色（此前对话框白底 + 白字，看不见内容）。
+ * 3) 主题切换时 colorScheme 跟着 ThemeState.isDark 重组。
+ */
+@Composable
+private fun ThemedApp(content: @Composable () -> Unit) {
+    val dark = ThemeState.isDark
+    val scheme = if (dark) darkColorScheme(
+        primary = Caramel,
+        onPrimary = InkPrimary,
+        primaryContainer = com.lanileigh.astrbotchat.ui.MilkTea,
+        onPrimaryContainer = InkPrimary,
+        secondary = Caramel,
+        onSecondary = InkPrimary,
+        surface = CreamCard,
+        onSurface = InkPrimary,
+        surfaceVariant = CreamSoft,
+        onSurfaceVariant = InkSecondary,
+        background = CreamBg,
+        onBackground = InkPrimary,
+        error = com.lanileigh.astrbotchat.ui.Danger,
+        onError = InkPrimary,
+        outline = InkSecondary,
+        outlineVariant = InkSecondary.copy(alpha = 0.4f)
+    ) else lightColorScheme(
+        primary = Caramel,
+        onPrimary = androidx.compose.ui.graphics.Color.White,
+        primaryContainer = com.lanileigh.astrbotchat.ui.MilkTea,
+        onPrimaryContainer = InkPrimary,
+        secondary = Caramel,
+        onSecondary = androidx.compose.ui.graphics.Color.White,
+        surface = CreamCard,
+        onSurface = InkPrimary,
+        surfaceVariant = CreamSoft,
+        onSurfaceVariant = InkSecondary,
+        background = CreamBg,
+        onBackground = InkPrimary,
+        error = com.lanileigh.astrbotchat.ui.Danger,
+        onError = androidx.compose.ui.graphics.Color.White,
+        outline = InkSecondary,
+        outlineVariant = InkSecondary.copy(alpha = 0.4f)
+    )
+    val kaiTypography = Typography().let { base ->
+        base.copy(
+            displayLarge = base.displayLarge.copy(fontFamily = KaiTiFontFamily),
+            displayMedium = base.displayMedium.copy(fontFamily = KaiTiFontFamily),
+            displaySmall = base.displaySmall.copy(fontFamily = KaiTiFontFamily),
+            headlineLarge = base.headlineLarge.copy(fontFamily = KaiTiFontFamily),
+            headlineMedium = base.headlineMedium.copy(fontFamily = KaiTiFontFamily),
+            headlineSmall = base.headlineSmall.copy(fontFamily = KaiTiFontFamily),
+            titleLarge = base.titleLarge.copy(fontFamily = KaiTiFontFamily),
+            titleMedium = base.titleMedium.copy(fontFamily = KaiTiFontFamily),
+            titleSmall = base.titleSmall.copy(fontFamily = KaiTiFontFamily),
+            bodyLarge = base.bodyLarge.copy(fontFamily = KaiTiFontFamily),
+            bodyMedium = base.bodyMedium.copy(fontFamily = KaiTiFontFamily),
+            bodySmall = base.bodySmall.copy(fontFamily = KaiTiFontFamily),
+            labelLarge = base.labelLarge.copy(fontFamily = KaiTiFontFamily),
+            labelMedium = base.labelMedium.copy(fontFamily = KaiTiFontFamily),
+            labelSmall = base.labelSmall.copy(fontFamily = KaiTiFontFamily),
+        )
+    }
+    MaterialTheme(colorScheme = scheme, typography = kaiTypography) {
+        content()
     }
 }
