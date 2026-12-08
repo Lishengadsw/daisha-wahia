@@ -475,8 +475,16 @@ private fun RoomRow(
     onLongClick: () -> Unit = {},
     onClick: () -> Unit,
 ) {
-    val preview = room.latestPreviewableEvent?.root?.getClearContent()?.get("body") as? String
-    val timestamp = room.latestPreviewableEvent?.root?.originServerTs
+    val latestEvent = room.latestPreviewableEvent
+    val rawBody = latestEvent?.root?.getClearContent()?.get("body") as? String
+    // 最后一条被撤回后正文为空，但事件仍在。此时显示"消息已撤回"，
+    // 不要显示"还没有消息"——那会让用户以为整个会话是空的。
+    val preview = when {
+        !rawBody.isNullOrBlank() -> rawBody
+        latestEvent != null -> "消息已撤回"
+        else -> null
+    }
+    val timestamp = latestEvent?.root?.originServerTs
     val timeText = timestamp?.let { formatClock(it) }
     val roomName = room.displayName ?: room.roomId
     val title = if (!isGroup && peerName != null) usernameOf(peerName!!) else roomName

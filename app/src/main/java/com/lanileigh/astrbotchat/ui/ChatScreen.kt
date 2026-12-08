@@ -634,11 +634,18 @@ private fun MessageBubble(
             }
             Spacer(Modifier.height(4.dp))
             Box(
-                Modifier.onGloballyPositioned { coords ->
-                    val p = coords.positionInWindow()
-                    val q = Offset((p.x / 4).toInt() * 4f, (p.y / 4).toInt() * 4f)
-                    if (q != bubbleOrigin) bubbleOrigin = q
-                }
+                Modifier
+                    .onGloballyPositioned { coords ->
+                        val p = coords.positionInWindow()
+                        val q = Offset((p.x / 4).toInt() * 4f, (p.y / 4).toInt() * 4f)
+                        if (q != bubbleOrigin) bubbleOrigin = q
+                    }
+                    // 长按气泡弹出操作菜单（撤回 / 撤回并重写）。
+                    // 只对自己的消息生效；子元素（如图片）的点击仍优先响应。
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = { if (mine) menu = true }
+                    )
             ) {
                 BubbleSurface(
                     mine = mine,
