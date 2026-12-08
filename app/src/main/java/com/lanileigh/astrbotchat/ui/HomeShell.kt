@@ -238,7 +238,7 @@ fun HomeShell(
                     netConnected = netState is EasyTierState.Connected
                 ) { room, peer ->
                     openRoomId = room.roomId
-                    openRoomTitle = peer?.let { usernameOf(it) } ?: (room.displayName ?: room.roomId)
+                    openRoomTitle = roomTitle(room)
                 }
                 }
                 1 -> PullToRefreshBox(
@@ -269,7 +269,7 @@ fun HomeShell(
                 ) {
                     GroupsTab(session, rooms, avatarStore, avatarVersion, onCreate = { showCreate = true }) { room ->
                     openRoomId = room.roomId
-                    openRoomTitle = room.displayName ?: room.roomId
+                    openRoomTitle = roomTitle(room)
                 }
                 }
                 else -> MeTab(
@@ -332,6 +332,26 @@ private data class ProfileTarget(
 private fun isGroupRoom(room: RoomSummary): Boolean =
     !room.isDirect && room.name.isNotBlank()
 
+/**
+ * 会话标题的唯一来源。
+ *
+ * 绝不能直接用 SDK 的 displayName：
+ * - 群：SDK 在没有 displayName 时会把成员昵称拼成「tester2 🏳️‍⚧️、tester 🏳️‍⚧️」，
+ *   而且不同设备缓存不一致（VIVO 显示拼接名，荣耀显示群名）。
+ *   m.room.name（RoomSummary.name）是服务端事实，两台设备必然一致。
+ * - 私聊：用对方 userId 的用户名，不带 emoji、不带域名。
+ */
+private fun roomTitle(room: RoomSummary): String {
+    if (isGroupRoom(room)) {
+        return room.name.takeIf { it.isNotBlank() }
+            ?: room.roomId
+    }
+    // 私聊 / 无名房：优先对方 userId
+    room.directUserId?.let { return usernameOf(it) }
+    // 没标记 direct 的无名房：不猜名字，用 roomId，避免显示拼接昵称
+    return room.name.takeIf { it.isNotBlank() } ?: room.roomId
+}
+
 /** 私聊标题用 Matrix 用户名（@ 之前、: 之前的部分），不用带 emoji 的显示名。 */
 private fun usernameOf(value: String): String =
     value.substringBefore(':').removePrefix("@").ifBlank { value }
@@ -375,7 +395,14 @@ private fun RoomListTab(
     // 这样也彻底避免 SDK 本地残留 INVITE 变成幽灵邀请卡列表。
     val visibleRooms = remember(rooms, prefsVersion) {
         rooms.filter { room ->
-            room.membership == Membership.JOIN && !roomPrefs.isDismissed(room.roomId)
+            if (room.membership != Membership.JOIN || roomPrefs.isDismissed(room.roomId)) return@filter false
+            // 幽灵房：既没有群名、也不是 direct、又没有任何消息 —— SDK 里残留的空壳，
+            // 只会在列表里显示一串 roomId。服务端清理是异步的，这里同步挡一下，
+            // 避免用户看到莫名其妙的 !xxx:domain 条目。
+            val noIdentity = room.name.isBlank() && !room.isDirect
+            val noMessages = room.latestPreviewableEvent?.root?.eventId == null &&
+                    (room.notificationCount ?: 0) == 0
+            !(noIdentity && noMessages)
         }.sortedWith(compareByDescending<RoomSummary> { roomPrefs.isPinned(it.roomId) }
             .thenByDescending { it.latestPreviewableEvent?.root?.originServerTs ?: 0L })
     }
@@ -486,8 +513,9 @@ private fun RoomRow(
     }
     val timestamp = latestEvent?.root?.originServerTs
     val timeText = timestamp?.let { formatClock(it) }
-    val roomName = room.displayName ?: room.roomId
-    val title = if (!isGroup && peerName != null) usernameOf(peerName!!) else roomName
+    // 标题统一走 roomTitle()：群用 m.room.name，私聊用对方 userId，绝不用 SDK 拼接名
+    val roomName = roomTitle(room)
+    val title = roomName
     val avatarName = if (isGroup) roomName else (peerName?.let { usernameOf(it) } ?: roomName)
     Row(
         Modifier
@@ -1010,7 +1038,7 @@ private fun GroupsTab(session: Session, rooms: List<RoomSummary>, avatarStore: A
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun GroupRow(room: RoomSummary, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
-    val name = room.displayName?.takeIf { it.isNotBlank() } ?: "群聊"
+    val name = roomTitle(room).takeIf { it.isNotBlank() } ?: "群聊"
     val memberCount = room.joinedMembersCount ?: 0
     Row(
         Modifier

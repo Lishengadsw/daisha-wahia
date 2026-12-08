@@ -151,7 +151,7 @@ fun SettingsScreen(
             SettingsGroup("外观") {
                 SettingsRow("主题", com.lanileigh.astrbotchat.ui.ThemeState.label()) { dialog = "theme" }
                 SettingsRow("字体大小", com.lanileigh.astrbotchat.ui.FontState.label()) { dialog = "fontsize" }
-                SettingsRow("聊天气泡", "动态液态玻璃") { dialog = "bubble" }
+                SettingsRow("聊天气泡", "纯色渐变立体") { dialog = "bubble" }
             }
             // 存储
             SettingsGroup("存储") {

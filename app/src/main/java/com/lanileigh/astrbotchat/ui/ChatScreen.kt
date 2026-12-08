@@ -37,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -48,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -301,8 +303,6 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
                             event = event,
                             myDisplayName = myDisplayName,
                             avatarStore = avatarStore,
-                            glass = backdrop?.glass,
-                            backdropOrigin = backdropOrigin,
                             readLabel = if (index == lastMineIndex) readLabel else null,
                             onRecall = onRecall,
                             onRecallAndEdit = onEdit
@@ -497,6 +497,11 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
                         }
                     },
                     shape = RoundedCornerShape(16.dp),
+                    // 显式用应用焦糖色，避免跟随系统 Material 主色（VIVO 上变成突兀的紫色）
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Caramel,
+                        contentColor = if (ThemeState.isDark) Color(0xFF1C1A18) else Color.White
+                    ),
                     modifier = Modifier.padding(start = 4.dp)
                 ) { Text("发送") }
             }
@@ -611,8 +616,6 @@ private fun MessageBubble(
     event: TimelineEvent,
     myDisplayName: String,
     avatarStore: AvatarStore,
-    glass: ImageBitmap?,
-    backdropOrigin: Offset,
     readLabel: String?,
     onRecall: () -> Unit,
     onRecallAndEdit: () -> Unit,
@@ -691,12 +694,7 @@ private fun MessageBubble(
                         onLongClick = { if (mine) menu = true }
                     )
             ) {
-                BubbleSurface(
-                    mine = mine,
-                    glass = glass,
-                    backdropOrigin = backdropOrigin,
-                    bubbleOrigin = bubbleOrigin,
-                ) {
+                BubbleSurface(mine = mine) {
                     when {
                         msgType == MessageType.MSGTYPE_IMAGE -> ImageBubble(session, content)
                         body.isBlank() -> Text(
@@ -743,12 +741,10 @@ private fun MessageBubble(
 @Composable
 private fun BubbleSurface(
     mine: Boolean,
-    glass: ImageBitmap?,
-    backdropOrigin: Offset,
-    bubbleOrigin: Offset,
     content: @Composable () -> Unit,
 ) {
-    // 这些对象与 mine 绑定，缓存后避免每次重组重建（滚动时每帧都会重组）
+    // 纯色渐变气泡：不采样背景，用主题色系保证浅/深色主题下都协调。
+    // 立体感来自三层：外阴影 + 顶部高光描边 + 内侧微光渐变。
     val shape = remember(mine) {
         RoundedCornerShape(
             topStart = 20.dp,
@@ -757,54 +753,72 @@ private fun BubbleSurface(
             bottomEnd = if (mine) 6.dp else 20.dp,
         )
     }
-    val tint = remember(mine) {
-        if (mine) listOf(Color(0x66FFF6E2), Color(0x44E8D2AC), Color(0x33D9BE94))
-        else listOf(Color(0x99FFFFFF), Color(0x77F7F1E6), Color(0x66EDE4D4))
+
+    // 己方 = 焦糖奶茶渐变；对方 = 奶油白渐变（深色主题下由 ThemeState 提供暗色值）
+    val baseColors = remember(mine, ThemeState.isDark) {
+        if (mine) {
+            if (ThemeState.isDark) listOf(Color(0xFF6E5334), Color(0xFF4E3B26))
+            else listOf(Color(0xFFF1DFC2), Color(0xFFE2C79E))
+        } else {
+            if (ThemeState.isDark) listOf(Color(0xFF37332D), Color(0xFF2C2924))
+            else listOf(Color(0xFFFFFDF8), Color(0xFFF3EDE1))
+        }
     }
-    val fallback = remember(mine) {
-        if (mine) listOf(Color(0xCCFFF6E2), Color(0xA8E8D2AC), Color(0x99D9BE94))
-        else listOf(Color(0xE6FFFFFF), Color(0xBFF7F1E6), Color(0xA8EDE4D4))
-    }
-    val borderBrush = remember {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.28f)))
+    val contentColor = if (mine) {
+        if (ThemeState.isDark) Color(0xFFF5EADA) else InkPrimary
+    } else InkPrimary
+
+    // 顶部亮、底部暗的渐变 + 描边高光 = 立体感
+    val fillBrush = remember(baseColors) { Brush.verticalGradient(baseColors) }
+    val borderBrush = remember(mine, ThemeState.isDark) {
+        if (mine) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (ThemeState.isDark) 0.22f else 0.75f),
+                    Color.White.copy(alpha = 0.05f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (ThemeState.isDark) 0.16f else 0.95f),
+                    Color.White.copy(alpha = 0.25f)
+                )
+            )
+        }
     }
 
     Box(
         Modifier
             .shadow(
-                elevation = 7.dp,
+                elevation = if (ThemeState.isDark) 4.dp else 6.dp,
                 shape = shape,
-                ambientColor = Color(0x18000000),
-                spotColor = Color(0x2B3A3024)
+                ambientColor = Color(0x20000000),
+                spotColor = if (ThemeState.isDark) Color(0x33000000) else Color(0x2B3A3024)
             )
             .clip(shape)
+            .background(fillBrush)
             .border(width = 1.dp, brush = borderBrush, shape = shape)
             .widthIn(max = 268.dp)
     ) {
-        Box(Modifier.fillMaxSize().clip(shape)) {
-            if (glass != null) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val bw = size.width.toInt().coerceAtLeast(1)
-                    val bh = size.height.toInt().coerceAtLeast(1)
-                    val sx = (bubbleOrigin.x - backdropOrigin.x).toInt().coerceAtLeast(0)
-                        .coerceAtMost((glass.width - bw).coerceAtLeast(0))
-                    val sy = (bubbleOrigin.y - backdropOrigin.y).toInt().coerceAtLeast(0)
-                        .coerceAtMost((glass.height - bh).coerceAtLeast(0))
-                    drawImage(
-                        image = glass,
-                        srcOffset = IntOffset(sx, sy),
-                        srcSize = IntSize(bw, bh),
-                        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-                        alpha = 0.95f
+        // 顶部内侧微光，增强玻璃/立体质感
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(18.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (ThemeState.isDark) 0.10f else 0.32f),
+                            Color.White.copy(alpha = 0f)
+                        )
                     )
-                }
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(tint)))
-            } else {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(fallback)))
-            }
-        }
+                )
+        )
         Box(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
-            content()
+            CompositionLocalProvider(LocalContentColor provides contentColor) {
+                content()
+            }
         }
     }
 }
