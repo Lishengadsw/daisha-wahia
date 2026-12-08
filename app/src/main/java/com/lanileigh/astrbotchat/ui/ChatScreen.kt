@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -51,6 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -108,6 +110,37 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
     var uploading by remember { mutableStateOf(false) }
     var pendingImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
     val listState = rememberLazyListState()
+
+    // ---- 已读状态 ----
+    // 只关心「自己发的最后一条」：微信也是这样，历史消息不逐个标已读。
+    // 数据源是 Matrix 的 m.read 回执（实测人格账号也会发回执）。
+    val myUserId = session.myUserId
+    // 必须基于「排序后」的列表判断，否则最后一条自己的消息可能算错位置
+    val sortedEvents = remember(events) {
+        events.sortedWith(compareBy { it.root.originServerTs ?: Long.MAX_VALUE })
+    }
+    val lastMineIndex = remember(sortedEvents, myUserId) {
+        sortedEvents.indexOfLast { it.senderInfo.userId == myUserId }
+    }
+    val lastMineEventId = remember(sortedEvents, lastMineIndex) {
+        sortedEvents.getOrNull(lastMineIndex)?.eventId
+    }
+    val emptyReceipts = remember { androidx.lifecycle.MutableLiveData<List<org.matrix.android.sdk.api.session.room.model.ReadReceipt>>(emptyList()) }
+    val receiptsLive = remember(lastMineEventId, roomId) {
+        lastMineEventId?.let { eid ->
+            runCatching { session.getRoom(roomId)?.readService()?.getEventReadReceiptsLive(eid) }.getOrNull()
+        } ?: emptyReceipts
+    }
+    val receipts by receiptsLive.observeAsState(emptyList())
+    val readLabel = remember(receipts, isGroup, ChatPrefs.showReadStatus) {
+        if (!ChatPrefs.showReadStatus) return@remember ""
+        val others = receipts.filter { it.roomMember.userId != myUserId }
+        when {
+            others.isEmpty() -> "未读"
+            isGroup -> "${others.size} 人已读"
+            else -> "已读"
+        }
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val emojiRecents = remember {
@@ -250,7 +283,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(events.sortedWith(compareBy { it.root.originServerTs ?: Long.MAX_VALUE }), key = { it.localId }) { event ->
+                itemsIndexed(sortedEvents, key = { _, e -> e.localId }) { index, event ->
                     val type = event.root.getClearType()
                     if (type == EventType.MESSAGE) {
                         // 关键：回调必须 remember 缓存。若内联写 lambda，每次重组都是新实例，
@@ -270,6 +303,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
                             avatarStore = avatarStore,
                             glass = backdrop?.glass,
                             backdropOrigin = backdropOrigin,
+                            readLabel = if (index == lastMineIndex) readLabel else null,
                             onRecall = onRecall,
                             onRecallAndEdit = onEdit
                         )
@@ -579,6 +613,7 @@ private fun MessageBubble(
     avatarStore: AvatarStore,
     glass: ImageBitmap?,
     backdropOrigin: Offset,
+    readLabel: String?,
     onRecall: () -> Unit,
     onRecallAndEdit: () -> Unit,
 ) {
@@ -631,6 +666,15 @@ private fun MessageBubble(
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSecondary.copy(alpha = 0.7f)
                 )
+                // 已读状态只标在自己最后一条消息上
+                if (readLabel != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        readLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (readLabel == "未读") InkSecondary.copy(alpha = 0.55f) else Caramel.copy(alpha = 0.75f)
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
             Box(
@@ -817,4 +861,15 @@ private fun buildAttachment(context: android.content.Context, uri: Uri): Content
         mimeType = mime,
         type = ContentAttachmentData.Type.IMAGE,
     )
+}
+
+/**
+ * 聊天相关偏好（全局 Compose 状态，设置页改动后聊天页立即生效）。
+ */
+object ChatPrefs {
+    var showReadStatus by mutableStateOf(true)
+
+    fun loadFrom(prefs: android.content.SharedPreferences) {
+        showReadStatus = prefs.getBoolean("show_read_status", true)
+    }
 }

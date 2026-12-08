@@ -38,6 +38,10 @@ private fun AppEntry() {
         val prefs = context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
         ThemeState.loadFrom(prefs.getString("theme_mode", "light"))
         com.lanileigh.astrbotchat.ui.FontState.loadFrom(prefs.getFloat("font_scale", 1.0f))
+        // 已读状态开关存在 chat_settings
+        com.lanileigh.astrbotchat.ui.ChatPrefs.loadFrom(
+            context.getSharedPreferences("chat_settings", android.content.Context.MODE_PRIVATE)
+        )
     }
     var splash by remember { mutableStateOf(true) }
     // 开屏动画必须独占首帧：之前把 MatrixRoot 和 Splash 同时放进 Box，

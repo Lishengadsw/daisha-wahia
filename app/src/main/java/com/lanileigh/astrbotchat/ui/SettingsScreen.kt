@@ -139,6 +139,13 @@ fun SettingsScreen(
             SettingsGroup("聊天") {
                 SettingsRow("聊天背景", "当前风格与自定义图片") { dialog = "background" }
                 SettingsRow("消息预览", "会话列表显示最后一条") { dialog = "preview" }
+                SettingsRow(
+                    "显示已读状态",
+                    if (ChatPrefs.showReadStatus) "已开启" else "已关闭"
+                ) {
+                    ChatPrefs.showReadStatus = !ChatPrefs.showReadStatus
+                    prefs.edit().putBoolean("show_read_status", ChatPrefs.showReadStatus).apply()
+                }
             }
             // 外观
             SettingsGroup("外观") {
