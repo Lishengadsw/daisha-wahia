@@ -264,6 +264,11 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
         val latestRealEventId = sortedEvents.lastOrNull { !it.eventId.startsWith("~") }?.eventId
         var httpOk: Boolean? = null
         if (latestRealEventId != null) {
+            // 本地记录「这个会话已读到哪」，列表页据此判断未读（服务端 unread_notifications 不可用）
+            runCatching {
+                context.getSharedPreferences("readpos", android.content.Context.MODE_PRIVATE)
+                    .edit().putString(roomId, latestRealEventId).apply()
+            }
             val creds = session.sessionParams.credentials
             httpOk = MatrixRoomApi.sendReadReceipt(
                 homeserver = session.sessionParams.homeServerUrl.orEmpty(),

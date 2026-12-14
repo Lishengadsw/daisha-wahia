@@ -1,37 +1,28 @@
-# 黛莎·瓦希娅 v0.18.3
+# 黛莎·瓦希娅 v0.18.4
 
-修图片选择器在华为/荣耀设备上打开文件管理器的问题。
+修未读角标不显示、群邀请无法接受。
 
-## 问题
-点「+ → 图片」后打开的是系统**文件管理器**（DocumentsUI），而不是相册；
-相册里明明有图也选不到，体验完全不可用。
+## 1. 未读角标
+- 症状：对方发来新消息，会话预览更新了，但右侧没有未读数字。
+- 根因：`RoomSummary.notificationCount` 取自 sync 的 `unread_notifications`
+  字段，本项目的 homeserver（Conduit）不返回该字段，所以恒为 0。
+- 修复：进会话时把「已读到的事件 ID」记到本地（`readpos` prefs），
+  列表页用它和最后一条消息比对，不一致且最后一条不是自己发的 → 视为有未读。
+  服务端若将来返回 notificationCount，优先用服务端值。
+- 实测：新消息到 → 角标 1；进会话返回 → 角标消失；另一个未读会话仍显示 1。
 
-## 根因
-`PickImagesContract` 之前用 `ACTION_GET_CONTENT` 找图库，但实测华为图库
-（`com.huawei.photos`）**只注册了 `ACTION_PICK`**，不响应 `GET_CONTENT`：
+## 2. 群邀请无法接受
+- 症状：群信息里「邀请成员」发出后，对方成员数不变，也找不到任何接受入口。
+- 根因：为避免「幽灵邀请卡」，此前把房间邀请整体从消息列表隐藏了，
+  连带把正常的群邀请也一起藏掉——邀请发出去了但没人能接。
+- 修复：群聊页顶部新增「群聊邀请（N）」区块，列出 INVITE 房间、
+  邀请人，提供「加入 / 忽略」。加入走 `roomService.joinRoom`。
+- 实测：荣耀收到「群聊邀请（3）」→ 点加入 → 华为成员列表出现 tester3，
+  群成员数变为 3。
 
-```
-GET_CONTENT image/*  ->  com.android.documentsui, com.huawei.filemanager   （都是文件管理器）
-PICK image/*         ->  com.huawei.photos/.gallery.app.materialselect.ThirdSelectSlotAlbumActivity
-```
-
-所以找不到图库 → 回退 GET_CONTENT → 进文件管理器。
-
-## 修复
-优先用 `ACTION_PICK`（所有 Android 版本、各家 ROM 的图库都响应），配上
-`EXTRA_ALLOW_MULTIPLE` 保持多选；枚举不到图库时才回退 `GET_CONTENT`。
-
-## 实测（华为 TEL-AN10 / 荣耀 HRY-AL00a，均 Android 10）
-- 点「图片」直接进**华为图库**，多选计数正常（0/50）
-- 选图返回后有缩略图 + 删除按钮
-- 发送后对方收到，图片清晰
-
-## 本次完整功能测试的其他结论
-- 文本双向收发、已读状态：通过
-- 撤回 / 撤回并重写：通过（含二次确认）
-- 图片双向：通过
-- 群聊渲染（发送者名字、头像、自己的右对齐）：通过
-- 设置页 / 深色主题 / 楷体：通过
-- **未修的问题**（见交付说明）：未读角标不显示、群邀请无法接受、历史消息已读状态不更新
+## 已知遗留（下个版本处理）
+- **新加入的群聊 timeline 为空**：成功 join 后进入该群，历史消息和
+  之后的新消息都不显示，需要排查 `createTimeline` / `paginate` 在
+  新 join 房间上的行为。
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a）。

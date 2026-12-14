@@ -333,6 +333,26 @@ private fun isGroupRoom(room: RoomSummary): Boolean =
     !room.isDirect && room.name.isNotBlank()
 
 /**
+ * 未读数：优先用服务端 sync 给的 notificationCount；
+ * 若为 0（Conduit 不返回 unread_notifications 字段），用本地读位置兜底判断：
+ * 最后一条消息不是自己发的、且自己的 read receipt 没指向它 → 视为有未读。
+ *
+ * 这里返回 1 而不是真实条数：真实条数需要遍历 timeline，代价高；
+ * UI 上「有未读」的提示才是关键，进入会话后 markAsRead 会立即归零。
+ */
+private fun unreadCountOf(room: RoomSummary, session: Session, context: android.content.Context): Int {
+    val server = room.notificationCount
+    if (server > 0) return server
+    val last = room.latestPreviewableEvent?.root ?: return 0
+    if (last.senderId == session.myUserId) return 0
+    // 用本地记录的「已读位置」判断：SDK 的 getUserReadReceipt 内部 findFirst() 无序返回，
+    // 且 Conduit 不返回 unread_notifications，只能自己记。
+    val readPos = context.getSharedPreferences("readpos", android.content.Context.MODE_PRIVATE)
+        .getString(room.roomId, null)
+    return if (readPos == null || last.eventId != readPos) 1 else 0
+}
+
+/**
  * 会话标题的唯一来源。
  *
  * 绝不能直接用 SDK 的 displayName：
@@ -423,7 +443,7 @@ private fun RoomListTab(
                 peerName = peerId,
                 pinned = roomPrefs.isPinned(room.roomId),
                 muted = roomPrefs.isMuted(room.roomId),
-                unread = room.notificationCount,
+                unread = unreadCountOf(room, session, context),
                 onLongClick = { menuRoom = room },
             ) {
                 onOpen(room, peerId)
@@ -981,7 +1001,59 @@ private fun GroupsTab(session: Session, rooms: List<RoomSummary>, avatarStore: A
         }
     }
 
+    // 待处理的群聊邀请：Matrix 房间邀请此前被整体隐藏（为了不做幽灵邀请卡），
+    // 结果邀请发出后对方没有任何入口能接受。这里在群聊页顶部给一个明确入口。
+    val inviteRooms = remember(rooms) { rooms.filter { it.membership == Membership.INVITE } }
+
     Column(Modifier.fillMaxSize()) {
+        if (inviteRooms.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                colors = CardDefaults.cardColors(containerColor = CreamSoft),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "群聊邀请（${inviteRooms.size}）",
+                        color = InkPrimary,
+                        fontWeight = FontWeight.Medium
+                    )
+                    inviteRooms.forEach { invite ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    invite.name.takeIf { it.isNotBlank() } ?: invite.roomId,
+                                    color = InkPrimary,
+                                    maxLines = 1,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    invite.inviterId?.substringBefore(":")?.removePrefix("@") ?: "邀请你加入",
+                                    color = InkSecondary,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.IO) {
+                                        runCatching { session.roomService().joinRoom(invite.roomId) }.isSuccess
+                                    }
+                                    android.widget.Toast.makeText(context, if (ok) "已加入群聊" else "加入失败，请重试", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Text("加入", color = Caramel) }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        runCatching { session.roomService().leaveRoom(invite.roomId) }
+                                    }
+                                    android.widget.Toast.makeText(context, "已忽略邀请", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Text("忽略", color = InkSecondary) }
+                        }
+                    }
+                }
+            }
+        }
         Card(
             onClick = onCreate,
             modifier = Modifier.fillMaxWidth().padding(12.dp),
