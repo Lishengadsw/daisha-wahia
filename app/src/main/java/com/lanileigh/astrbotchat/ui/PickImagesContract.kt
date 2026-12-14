@@ -19,18 +19,23 @@ import androidx.activity.result.contract.ActivityResultContract
 class PickImagesContract : ActivityResultContract<Boolean, List<Uri>>() {
 
     override fun createIntent(context: Context, input: Boolean): Intent {
-        val base = Intent(Intent.ACTION_GET_CONTENT).apply {
+        // 优先 ACTION_PICK：它被所有 Android 版本和各家 ROM 的图库响应。
+        // 实测华为/荣耀图库（com.huawei.photos）只注册了 ACTION_PICK，
+        // 不响应 GET_CONTENT——用 GET_CONTENT 只能拿到文件管理器（DocumentsUI）。
+        val pick = Intent(Intent.ACTION_PICK).apply {
+            type = "image/*"
+            if (input) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        findGalleryActivity(context, pick)?.let { gallery ->
+            pick.component = gallery
+            return pick
+        }
+        // 没找到图库才回退 GET_CONTENT（系统仍可能给文件管理器，但至少能用）
+        return Intent(Intent.ACTION_GET_CONTENT).apply {
             type = "image/*"
             addCategory(Intent.CATEGORY_OPENABLE)
             if (input) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         }
-        val gallery = findGalleryActivity(context, base)
-        if (gallery != null) {
-            base.component = gallery
-            // 显式组件时不需要 CATEGORY_OPENABLE，避免个别图库不接受
-            base.removeCategory(Intent.CATEGORY_OPENABLE)
-        }
-        return base
     }
 
     private fun findGalleryActivity(context: Context, base: Intent): ComponentName? {
