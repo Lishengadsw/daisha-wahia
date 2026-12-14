@@ -130,8 +130,11 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
     }
     val emptyReceipts = remember { androidx.lifecycle.MutableLiveData<List<org.matrix.android.sdk.api.session.room.model.ReadReceipt>>(emptyList()) }
     val receiptsLive = remember(lastMineEventId, roomId) {
-        lastMineEventId?.let { eid ->
-            runCatching { session.getRoom(roomId)?.readService()?.getEventReadReceiptsLive(eid) }.getOrNull()
+        // local echo（~ 开头）还没被服务端确认，查它的回执没有意义，
+        // 反而会因为匹配到旧状态导致「刚发出就显示已读」。
+        val eid = lastMineEventId?.takeIf { !it.startsWith("~") }
+        eid?.let {
+            runCatching { session.getRoom(roomId)?.readService()?.getEventReadReceiptsLive(it) }.getOrNull()
         } ?: emptyReceipts
     }
     val receipts by receiptsLive.observeAsState(emptyList())
@@ -182,6 +185,8 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
         when {
             // 群聊仍用回执人数（要统计"几人已读"）；私聊用 read position，最可靠
             isGroup -> if (others.size >= 2) "${others.size} 人已读" else if (others.isEmpty() && !readUpToMe) "未读" else "已读"
+            // 两条证据取或：① 对方 read position 越过我的消息（覆盖"读到更新位置"的情况）
+            //            ② 这条消息的 receipts 里有对方（SDK 精确匹配该 eventId）
             readUpToMe || others.isNotEmpty() -> "已读"
             else -> "未读"
         }

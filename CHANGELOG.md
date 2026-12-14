@@ -1,6 +1,10 @@
 # 版本记录
 
-## v0.18.5 — 修加入群后空白（当前版本）
+## v0.18.6 — 修已读误判（当前版本）
+
+- 排除 local echo；receipts 与 read position 取或，发送后正确显示未读。
+
+## v0.18.5 — 修加入群后空白
 
 - 加入群改 HTTP 直连（SDK joinRoom 假成功）；timeline 按 membership 轮询重建；邀请卡片乐观隐藏。
 

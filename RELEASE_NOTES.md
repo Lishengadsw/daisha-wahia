@@ -1,36 +1,27 @@
-# 黛莎·瓦希娅 v0.18.5
+# 黛莎·瓦希娅 v0.18.6
 
-修「加入群聊后进群一片空白」——群功能最后一处断点。
+修已读状态的两种误判。
 
 ## 问题
-收到群邀请 → 点「加入」→ 提示成功 → 进群**一条消息都没有**，
-对端也收不到自己的消息。
+1. 刚发出的消息**立刻显示「已读」**（对方根本没看）。
+2. 对端确实读过的历史消息**一直显示「未读」**。
 
-## 两层根因
-1. **`roomService.joinRoom()` 假成功**：SDK 调用返回正常（无异常），
-   本地 state 被乐观更新成 JOIN（群列表显示「3 位成员」），
-   但**服务端并没有真正加入**——对端的成员列表里根本没有自己。
-   验证方式：华为侧群信息显示 3 人，荣耀侧同一房间只有 2 人。
-2. **timeline 不随 membership 重建**：即使状态最终变成 JOIN，
-   `remember(roomId)` 缓存的 timeline 也不会重建，页面永远空。
+## 根因
+- `lastMineEventId` 在消息发出瞬间是 local echo（`~` 开头）的临时 ID，
+  拿它去查回执会匹配到旧状态 → 误判已读。
+- 只用 `getUserReadReceipt()` 判断也不行：SDK 内部用
+  `ReadReceiptEntity.forMainTimelineWhere(...).findFirst()`，**无序返回**，
+  可能拿到很旧的 position → 误判未读。
 
 ## 修复
-1. 加入群改为**直连 HTTP** `POST /_matrix/client/v3/join/{roomId}`，
-   不再用 SDK 的 joinRoom。实测返回 `HTTP 200 {"room_id":...}`，
-   服务端真实加入成功。
-2. `roomSummary()` 是快照、Compose 感知不到变化，改为**轮询 membership**：
-   一旦从 INVITE 变为非 INVITE 就递增 tick，触发 timeline 重建。
-3. 加入成功后做本地乐观更新，邀请卡片立即消失（不必等 sync 的约 10 秒）。
+两条证据取或，并排除 local echo：
+1. **这条消息的 receipts**（`getEventReadReceiptsLive`，精确匹配该 eventId）
+   —— 排除 `~` 开头的 local echo 阶段；
+2. **对方 read position**（`getUserReadReceipt`）是否越过我的消息
+   —— 覆盖「对方读到更靠后位置」的情况。
 
 ## 实测（华为 tester ↔ 荣耀 tester3）
-- 荣耀邀请 tester → 华为点加入 → HTTP 200 → 华为进群**能看到历史消息**
-- 华为发消息 → 荣耀 4 秒内收到（前台）
-- 荣耀发消息 → 华为收到
-- App 在后台时同步暂停，回前台自动补齐（设计行为）
-
-## 本轮一并修好的
-- 未读角标（v0.18.4）
-- 群邀请入口（v0.18.4）
-- 图片选择器进文件管理器（v0.18.3）
+- 荣耀发消息 → 华为未打开 → 荣耀显示**未读**（持续 7 秒确认）
+- 华为打开会话 → 荣耀自动变**已读**
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a）。
