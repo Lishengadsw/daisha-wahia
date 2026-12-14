@@ -1,10 +1,12 @@
 package com.lanileigh.astrbotchat.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -170,16 +172,16 @@ fun HomeShell(
         }
     }
 
-    if (openRoomId != null) {
-        ChatScreen(
-            session = session,
-            roomId = openRoomId!!,
-            title = openRoomTitle,
-            // 群聊判定复用同一套规则，避免私聊里出现"群信息"
-            isGroup = session.getRoom(openRoomId!!)?.roomSummary()?.let { isGroupRoom(it) } == true,
-            onBack = { openRoomId = null }
-        )
-        return
+    // 聊天页不再是"早返回硬切"，而是覆盖在主界面上做滑入/滑出。
+    // 退出动画期间 openRoomId 已经是 null，所以要把最后打开的房间记下来，
+    // 否则动画播到一半 ChatScreen 会因为 roomId 为空而闪一下。
+    var lastRoomId by remember { mutableStateOf<String?>(null) }
+    var lastRoomTitle by remember { mutableStateOf("") }
+    LaunchedEffect(openRoomId) {
+        if (openRoomId != null) {
+            lastRoomId = openRoomId
+            lastRoomTitle = openRoomTitle
+        }
     }
 
     profileTarget?.let { target ->
@@ -206,6 +208,7 @@ fun HomeShell(
         return
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = CreamBg,
         topBar = {
@@ -331,6 +334,25 @@ fun HomeShell(
                 avatarVersion++
             }
         )
+    }
+
+        // 聊天页覆盖层：从右侧滑入、返回时滑出，与主界面 Tab 动画风格一致
+        AnimatedVisibility(
+            visible = openRoomId != null,
+            enter = slideInHorizontally(animationSpec = tween(280)) { it } + fadeIn(tween(200)),
+            exit = slideOutHorizontally(animationSpec = tween(240)) { it } + fadeOut(tween(180))
+        ) {
+            lastRoomId?.let { rid ->
+                ChatScreen(
+                    session = session,
+                    roomId = rid,
+                    title = lastRoomTitle.ifBlank { openRoomTitle },
+                    // 群聊判定复用同一套规则，避免私聊里出现"群信息"
+                    isGroup = session.getRoom(rid)?.roomSummary()?.let { isGroupRoom(it) } == true,
+                    onBack = { openRoomId = null }
+                )
+            }
+        }
     }
 }
 
