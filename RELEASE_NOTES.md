@@ -1,27 +1,29 @@
-# 黛莎·瓦希娅 v0.18.6
+# 黛莎·瓦希娅 v0.18.7
 
-修已读状态的两种误判。
+性能与过渡优化，无功能变更。
 
-## 问题
-1. 刚发出的消息**立刻显示「已读」**（对方根本没看）。
-2. 对端确实读过的历史消息**一直显示「未读」**。
+## 1. 图片缓存改为进程级（滑动流畅度）
+- 问题：聊天图片缓存写在 item 的 `remember { mutableStateMapOf() }` 里，
+  LazyColumn 回收 item 后缓存即丢失，滚回来看图要**重新下载 + 解码**，
+  图片多的会话滑动明显掉帧。
+- 修复：改用进程级 `LruCache`（24 张，按屏幕可见量估）。
 
-## 根因
-- `lastMineEventId` 在消息发出瞬间是 local echo（`~` 开头）的临时 ID，
-  拿它去查回执会匹配到旧状态 → 误判已读。
-- 只用 `getUserReadReceipt()` 判断也不行：SDK 内部用
-  `ReadReceiptEntity.forMainTimelineWhere(...).findFirst()`，**无序返回**，
-  可能拿到很旧的 position → 误判未读。
+## 2. 头像缓存同样改为进程级
+- 头像在列表里数量多、滚动频繁，原来每次 item 重建都会重新解码同一张图。
+- 修复：进程级 `LruCache`（48 项，key = uri + 显示尺寸）。
 
-## 修复
-两条证据取或，并排除 local echo：
-1. **这条消息的 receipts**（`getEventReadReceiptsLive`，精确匹配该 eventId）
-   —— 排除 `~` 开头的 local echo 阶段；
-2. **对方 read position**（`getUserReadReceipt`）是否越过我的消息
-   —— 覆盖「对方读到更靠后位置」的情况。
+## 3. 消息列表加 contentType
+- 消息与系统事件布局差异大，未声明 contentType 时复用池会互相顶掉，
+  滚动时出现抖动。现在按 `msg` / `sys` 分池。
 
-## 实测（华为 tester ↔ 荣耀 tester3）
-- 荣耀发消息 → 华为未打开 → 荣耀显示**未读**（持续 7 秒确认）
-- 华为打开会话 → 荣耀自动变**已读**
+## 4. Tab 切换过渡
+- 原来四个 Tab 是硬切（`when` 直接替换），跳变生硬。
+- 现在用 `AnimatedContent`：方向跟随左右，淡入 220ms + 1/14 屏横向位移，
+  退出淡出 140ms。
 
-构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a）。
+## 验证
+- 两台真机（华为 TEL-AN10 / 荣耀 HRY-AL00a）安装后：连续切换 4 个 Tab、
+  进入群聊、来回滚动多屏，**0 崩溃**。
+- 图片与头像第二次进入不再重新解码。
+
+构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a，约 133 MB）。

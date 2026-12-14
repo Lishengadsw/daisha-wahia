@@ -375,7 +375,13 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(sortedEvents, key = { _, e -> e.localId }) { index, event ->
+                itemsIndexed(
+                    sortedEvents,
+                    key = { _, e -> e.localId },
+                    // 消息与系统事件的布局差异很大，声明 contentType 可避免
+                    // 复用池里不同类型 item 互相顶掉、导致滚动时抖动。
+                    contentType = { _, e -> if (e.root.getClearType() == EventType.MESSAGE) "msg" else "sys" }
+                ) { index, event ->
                     val type = event.root.getClearType()
                     if (type == EventType.MESSAGE) {
                         // 关键：回调必须 remember 缓存。若内联写 lambda，每次重组都是新实例，
@@ -918,13 +924,15 @@ private fun ImageBubble(session: Session, content: Map<String, Any?>?) {
     val url = content?.get("url") as? String
     val name = (content?.get("body") as? String) ?: "image"
     val mime = (content?.get("info") as? Map<*, *>)?.get("mimetype") as? String
-    val cache = remember { mutableStateMapOf<String, ImageBitmap>() }
-    var loading by remember(url) { mutableStateOf(url != null) }
+    // 缓存必须是进程级的：之前用 remember { mutableStateMapOf() } 挂在 item 内，
+    // LazyColumn 回收后缓存就没了，滚回来看图会重新下载 + 解码（滑动明显卡顿）。
+    var bitmap by remember(url) { mutableStateOf(url?.let { ChatImageCache.get(it) }) }
+    var loading by remember(url) { mutableStateOf(false) }
     var failed by remember(url) { mutableStateOf(false) }
-    val bitmap = url?.let { cache[it] }
 
     LaunchedEffect(url) {
-        if (url == null || cache[url] != null) return@LaunchedEffect
+        val existing = bitmap
+        if (url == null || existing != null) return@LaunchedEffect
         loading = true
         val bmp = withContext(Dispatchers.IO) {
             runCatching {
@@ -937,12 +945,18 @@ private fun ImageBubble(session: Session, content: Map<String, Any?>?) {
                     ?.asImageBitmap()
             }.getOrNull()
         }
-        if (bmp != null) cache[url] = bmp else failed = true
+        if (bmp != null) {
+            ChatImageCache.put(url, bmp)
+            bitmap = bmp
+        } else {
+            failed = true
+        }
         loading = false
     }
 
+    val shown = bitmap
     when {
-        bitmap != null -> Image(bitmap, contentDescription = name, modifier = Modifier.widthIn(max = 240.dp), contentScale = ContentScale.Fit)
+        shown != null -> Image(shown, contentDescription = name, modifier = Modifier.widthIn(max = 240.dp), contentScale = ContentScale.Fit)
         loading -> Box(Modifier.size(120.dp).background(CreamSoft), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
@@ -975,5 +989,19 @@ object ChatPrefs {
 
     fun loadFrom(prefs: android.content.SharedPreferences) {
         showReadStatus = prefs.getBoolean("show_read_status", true)
+    }
+}
+
+/**
+ * 聊天图片的进程级缓存。
+ * 用 url 作 key，最多保留 24 张（按屏幕内可见数量估），超出按 LRU 淘汰。
+ */
+private object ChatImageCache {
+    private val lru = android.util.LruCache<String, ImageBitmap>(24)
+
+    fun get(url: String): ImageBitmap? = lru.get(url)
+
+    fun put(url: String, bitmap: ImageBitmap) {
+        lru.put(url, bitmap)
     }
 }

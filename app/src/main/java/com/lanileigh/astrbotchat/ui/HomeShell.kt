@@ -1,5 +1,11 @@
 package com.lanileigh.astrbotchat.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -227,7 +233,24 @@ fun HomeShell(
         }
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            when (tab) {
+            // Tab 切换加过渡：方向跟随左右，淡入 + 轻微横向位移。
+            // 之前是硬切，四个页面之间跳变很生硬。
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    val shift = 1f / 14f
+                    (
+                        slideInHorizontally(animationSpec = tween(260)) { w ->
+                            if (forward) (w * shift).toInt() else -(w * shift).toInt()
+                        } + fadeIn(animationSpec = tween(220))
+                    ).togetherWith(
+                        fadeOut(animationSpec = tween(140))
+                    )
+                },
+                label = "tabSwitch"
+            ) { currentTab ->
+            when (currentTab) {
                 0 -> PullToRefreshBox(
                     isRefreshing = refreshing,
                     onRefresh = refreshAction,
@@ -285,6 +308,7 @@ fun HomeShell(
                     onSettings = { showSettings = true },
                     onLoggedOut = onLoggedOut
                 )
+            }
             }
         }
     }

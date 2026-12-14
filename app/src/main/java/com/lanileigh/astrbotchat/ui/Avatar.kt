@@ -135,8 +135,12 @@ fun AvatarImage(
         }
         is AvatarDescriptor.Image -> {
             // 头像只需 ~2x 显示尺寸，采样解码避免大图撑爆 Java heap
+            // 头像在列表里数量多、滚动频繁，缓存必须是进程级的：
+            // 挂在 item 的 remember 上，列表回收后会反复解码同一张图。
             val bitmap = remember(desc.uri, size) {
-                ImageDecode.fromUri(context, Uri.parse(desc.uri), (size.value * 2).toInt().coerceAtLeast(96))
+                AvatarBitmapCache.get(desc.uri, size.value.toInt())
+                    ?: ImageDecode.fromUri(context, Uri.parse(desc.uri), (size.value * 2).toInt().coerceAtLeast(96))
+                        ?.also { AvatarBitmapCache.put(desc.uri, size.value.toInt(), it) }
             }
             if (bitmap != null) {
                 Image(
@@ -158,5 +162,18 @@ fun AvatarImage(
                 InitialAvatar(name, seed, size, modifier = modifier)
             }
         }
+    }
+}
+
+/** 头像位图的进程级缓存，key = uri + 显示尺寸。 */
+private object AvatarBitmapCache {
+    private val lru = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(48)
+
+    private fun key(uri: String, sizeDp: Int) = sizeDp.toString() + "|" + uri
+
+    fun get(uri: String, sizeDp: Int): androidx.compose.ui.graphics.ImageBitmap? = lru.get(key(uri, sizeDp))
+
+    fun put(uri: String, sizeDp: Int, bitmap: androidx.compose.ui.graphics.ImageBitmap) {
+        lru.put(key(uri, sizeDp), bitmap)
     }
 }
