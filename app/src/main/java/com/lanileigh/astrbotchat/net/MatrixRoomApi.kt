@@ -107,4 +107,30 @@ object MatrixRoomApi {
             false
         }
     }
+
+    /**
+     * 直接用 HTTP 加入房间。SDK 的 roomService.joinRoom() 在本项目的 Conduit 上
+     * 会「返回成功但服务端并没有真正加入」（本地 state 被乐观更新成 JOIN，
+     * 对端成员列表里却没有自己），因此这里绕过 SDK 直接请求，并能拿到错误详情。
+     */
+    suspend fun joinRoom(homeserver: String, token: String, roomId: String): Pair<Boolean, String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val base = homeserver.trimEnd('/')
+                val url = "$base/_matrix/client/v3/join/${Uri.encode(roomId)}"
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $token")
+                    .post("{}".toRequestBody("application/json".toMediaType()))
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    Log.i(TAG, "join ${roomId.take(16)} -> HTTP ${resp.code}")
+                    resp.isSuccessful to "HTTP ${resp.code} ${body.take(180)}"
+                }
+            } catch (t: Throwable) {
+                false to (t::class.java.simpleName + ": " + (t.message ?: ""))
+            }
+        }
 }
+

@@ -1003,7 +1003,12 @@ private fun GroupsTab(session: Session, rooms: List<RoomSummary>, avatarStore: A
 
     // 待处理的群聊邀请：Matrix 房间邀请此前被整体隐藏（为了不做幽灵邀请卡），
     // 结果邀请发出后对方没有任何入口能接受。这里在群聊页顶部给一个明确入口。
-    val inviteRooms = remember(rooms) { rooms.filter { it.membership == Membership.INVITE } }
+    // 刚点过「加入」的房间：joinRoom 返回成功后本地 membership 要等 sync 才变 JOIN（实测约 10s），
+    // 期间邀请卡片会一直赖着不走。用本地集合做乐观更新，立即隐藏。
+    var handledInvites by remember { mutableStateOf(emptySet<String>()) }
+    val inviteRooms = remember(rooms, handledInvites) {
+        rooms.filter { it.membership == Membership.INVITE && it.roomId !in handledInvites }
+    }
 
     Column(Modifier.fillMaxSize()) {
         if (inviteRooms.isNotEmpty()) {
@@ -1035,10 +1040,17 @@ private fun GroupsTab(session: Session, rooms: List<RoomSummary>, avatarStore: A
                             }
                             TextButton(onClick = {
                                 scope.launch {
-                                    val ok = withContext(Dispatchers.IO) {
-                                        runCatching { session.roomService().joinRoom(invite.roomId) }.isSuccess
-                                    }
-                                    android.widget.Toast.makeText(context, if (ok) "已加入群聊" else "加入失败，请重试", android.widget.Toast.LENGTH_SHORT).show()
+                                    val (ok, detail) = MatrixRoomApi.joinRoom(
+                                        homeserver = session.sessionParams.homeServerUrl.orEmpty(),
+                                        token = session.sessionParams.credentials.accessToken,
+                                        roomId = invite.roomId,
+                                    )
+                                    if (ok) handledInvites = handledInvites + invite.roomId
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        if (ok) "已加入群聊" else "加入失败：" + detail.take(60),
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
                                 }
                             }) { Text("加入", color = Caramel) }
                             TextButton(onClick = {

@@ -212,7 +212,24 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
             ?.takeIf { it.isNotBlank() }
             ?: "我"
     }
-    val timeline = remember(roomId) {
+    // 关键：membership 必须进 key。刚 join 的房间在 sync 到达前是 INVITE，
+    // 此时 createTimeline 拿不到任何事件；等 sync 把它变成 JOIN 后必须重建 timeline，
+    // 否则页面会一直空着（之前就是这个原因导致"加入后进群没消息"）。
+    // roomSummary() 是快照，Compose 不会因为它变化而重组；
+    // 刚 join 的房间要等 sync 把它从 INVITE 改成 JOIN，这里轮询等待，
+    // 状态一变就递增 tick 触发 timeline 重建。
+    var joinTick by remember(roomId) { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(roomId) {
+        repeat(20) {
+            val m = runCatching { room?.roomSummary()?.membership }.getOrNull()
+            if (m != null && m != org.matrix.android.sdk.api.session.room.model.Membership.INVITE) {
+                joinTick = 1
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    val timeline = remember(roomId, joinTick) {
         room?.timelineService()?.createTimeline(null, TimelineSettings(initialSize = 40))
     }
 
@@ -243,7 +260,12 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
         }
         timeline?.addListener(listener)
         timeline?.start()
-        timeline?.paginate(Timeline.Direction.BACKWARDS, 40)
+        // 新 join 的房间：本地 membership 更新前 timeline 拉不到内容，
+        // 这里补一次成员加载，帮助 state 尽快就绪（实测 join 后约 10s 才变 JOIN）。
+        scope.launch {
+            runCatching { room?.membershipService()?.loadRoomMembersIfNeeded() }
+            runCatching { timeline?.paginate(Timeline.Direction.BACKWARDS, 40) }
+        }
         onDispose {
             timeline?.removeListener(listener)
             timeline?.dispose()

@@ -15,8 +15,8 @@ android {
         applicationId = "com.lanileigh.astrbotchat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 53
-        versionName = "0.18.4"
+        versionCode = 54
+        versionName = "0.18.5"
     }
 
     buildFeatures {
