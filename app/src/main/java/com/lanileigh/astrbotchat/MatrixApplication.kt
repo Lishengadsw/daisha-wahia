@@ -15,46 +15,53 @@ class MatrixApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // 整个 SDK 初始化（Matrix 构造 + 会话恢复 + 打开数据库 + 启动同步）统一放后台。
-        // 实测 Matrix 构造本身就要约 2.6 秒，放在主线程会把首帧拖到几秒之后，
-        // 用户看到的就是"启动停顿一会才出现开屏动画"。
-        // 开屏动画不依赖 SDK，先让它独占首帧。
+        // Matrix SDK 构造必须发生在主线程：SDK 内部（Realm / 加密模块 / 状态机）
+        // 会往主线程 Looper 投递初始化任务并等待，放到后台线程会在部分 ROM
+        // （实测华为 EMUI 10 / TEL-AN10）上死锁，表现为开屏后一直转圈。
+        // 构造本身很快（实测 1~2s），真正慢的是下面的会话恢复，那部分才放后台。
+        matrix = runCatching {
+            Matrix(
+                this,
+                MatrixConfiguration(
+                    roomDisplayNameFallbackProvider = RoomDisplayNameFallbackProviderImpl(),
+                    // 保持 SDK 默认的成员懒加载（群判定用 m.room.name，不需要全量成员）。
+                )
+            )
+        }.getOrElse { e ->
+            android.util.Log.e("BOOT", "Matrix init failed", e)
+            MatrixHolder.bootDone = true   // 避免永远停在等待页
+            throw e
+        }
+        MatrixHolder.matrix = matrix
+        MatrixHolder.matrixReady = true
+
+        // 会话恢复（读库、打开房间、启动同步）仍然很重，放后台；
+        // 开屏动画先跑，结束后再进主界面。
         Thread({
             runCatching {
-                val m = Matrix(
-                    this,
-                    MatrixConfiguration(
-                        roomDisplayNameFallbackProvider = RoomDisplayNameFallbackProviderImpl(),
-                        // 保持 SDK 默认的成员懒加载。
-                        // 此前为修正群判断关闭了懒加载，导致首次启动要加载所有房间的全部成员，
-                        // 冷启动被拖到近 10 秒。现在群/私聊判定已改用 m.room.name，
-                        // 不再依赖成员数，因此恢复懒加载以换取启动速度。
-                    )
-                )
-                MatrixHolder.matrix = m
-                matrix = m
-                MatrixHolder.matrixReady = true
-
-                val session = m.authenticationService().getLastAuthenticatedSession()
-                    ?: return@Thread
-                session.open()
-                MatrixHolder.session = session
-                session.syncService().startSync(true)
-                // 兼容旧版本：若账号列表为空，把当前 session 补进去
-                val store = AccountStore(this)
-                val cp = session.sessionParams.credentials
-                if (store.get(cp.userId) == null) {
-                    store.save(
-                        SavedAccount(
-                            userId = cp.userId,
-                            homeserver = session.sessionParams.homeServerUrl,
-                            accessToken = cp.accessToken,
-                            deviceId = cp.deviceId,
-                            lastActiveAt = System.currentTimeMillis()
+                val session = matrix.authenticationService().getLastAuthenticatedSession()
+                // 注意：这里绝不能用 `?: return@Thread` —— 那是非局部返回，
+                // 会跳过下面的 bootDone 置位，导致「首次安装 / 未登录」时永远停在等待页。
+                if (session != null) {
+                    session.open()
+                    MatrixHolder.session = session
+                    session.syncService().startSync(true)
+                    // 兼容旧版本：若账号列表为空，把当前 session 补进去
+                    val store = AccountStore(this)
+                    val cp = session.sessionParams.credentials
+                    if (store.get(cp.userId) == null) {
+                        store.save(
+                            SavedAccount(
+                                userId = cp.userId,
+                                homeserver = session.sessionParams.homeServerUrl,
+                                accessToken = cp.accessToken,
+                                deviceId = cp.deviceId,
+                                lastActiveAt = System.currentTimeMillis()
+                            )
                         )
-                    )
+                    }
                 }
-            }
+            }.onFailure { android.util.Log.e("BOOT", "session restore failed", it) }
             MatrixHolder.bootDone = true
         }, "matrix-boot").apply { isDaemon = true }.start()
     }

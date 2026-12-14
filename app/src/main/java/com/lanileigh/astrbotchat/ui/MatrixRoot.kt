@@ -254,50 +254,63 @@ private fun LoginCard(
         colors = CardDefaults.cardColors(containerColor = CreamCard),
         shape = RoundedCornerShape(22.dp)
     ) {
+        // 登录动作抽成函数：按钮点击与键盘「完成」共用同一路径。
+        val doLogin: () -> Unit = {
+            if (!loading) {
+                loading = true
+                error = null
+                scope.launch {
+                    try {
+                        val config = HomeServerConnectionConfig.Builder()
+                            .withHomeServerUri(Uri.parse(homeserver.trim()))
+                            .build()
+                        val logged = MatrixHolder.awaitMatrix().authenticationService().directAuthentication(
+                            config, username.trim(), password, "daisha-wahia"
+                        )
+                        logged.open()
+                        logged.syncService().startSync(true)
+                        MatrixHolder.session = logged
+                        // 保存账号到多账号列表
+                        runCatching {
+                            val cp = logged.sessionParams.credentials
+                            accountStore.save(
+                                SavedAccount(
+                                    userId = cp.userId,
+                                    homeserver = homeserver.trim(),
+                                    accessToken = cp.accessToken,
+                                    deviceId = cp.deviceId,
+                                    lastActiveAt = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                        onLoggedIn(logged)
+                    } catch (t: Throwable) {
+                        error = t.message ?: t.toString()
+                    } finally {
+                        loading = false
+                    }
+                }
+            }
+        }
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(homeserver, { homeserver = it }, label = { Text("Homeserver") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(username, { username = it }, label = { Text("用户名") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(
                 password, { password = it }, label = { Text("密码") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                visualTransformation = PasswordVisualTransformation()
+                visualTransformation = PasswordVisualTransformation(),
+                // 键盘右下角显示「完成」，按下即提交登录，避免键盘遮挡登录按钮。
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                    onDone = { doLogin() }
+                )
             )
             error?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodySmall) }
             Button(
                 onClick = {
                     if (loading) return@Button
-                    loading = true
-                    error = null
-                    scope.launch {
-                        try {
-                            val config = HomeServerConnectionConfig.Builder()
-                                .withHomeServerUri(Uri.parse(homeserver.trim()))
-                                .build()
-                            val logged = MatrixHolder.awaitMatrix().authenticationService().directAuthentication(
-                                config, username.trim(), password, "daisha-wahia"
-                            )
-                            logged.open()
-                            logged.syncService().startSync(true)
-                            MatrixHolder.session = logged
-                            // 保存账号到多账号列表
-                            runCatching {
-                                val cp = logged.sessionParams.credentials
-                                accountStore.save(
-                                    SavedAccount(
-                                        userId = cp.userId,
-                                        homeserver = homeserver.trim(),
-                                        accessToken = cp.accessToken,
-                                        deviceId = cp.deviceId,
-                                        lastActiveAt = System.currentTimeMillis()
-                                    )
-                                )
-                            }
-                            onLoggedIn(logged)
-                        } catch (t: Throwable) {
-                            error = t.message ?: t.toString()
-                        } finally {
-                            loading = false
-                        }
-                    }
+                    doLogin()
                 },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !loading
