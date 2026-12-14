@@ -1,6 +1,8 @@
 package com.lanileigh.astrbotchat.easytier
 
 import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.lanileigh.astrbotchat.BuildConfig
@@ -36,12 +38,18 @@ class EasyTierStore(context: Context) {
             ?.filter { it.isNotEmpty() }
             ?.takeIf { it.isNotEmpty() }
             ?: defaultProxy()
+        // hostname 必须每台设备唯一：EasyTier 的 DHCP 会把它当作分配虚拟 IP 的依据，
+        // 多台设备都用系统默认的 "localhost" 时会拿到同一个 10.200.200.x，
+        // 导致后连的那台完全不通（实测两台 Android 都是 10.200.200.3）。
+        // 这里首次生成「机型-ANDROID_ID后4位」并落盘，之后固定不变（用户也可在设置里改）。
+        val hostname = prefs.getString(KEY_HOSTNAME, null)?.takeIf { it.isNotBlank() }
+            ?: buildDefaultHostname(appContext).also { prefs.edit().putString(KEY_HOSTNAME, it).apply() }
         return EasyTierProfile(
             instanceName = prefs.getString(KEY_INSTANCE, "daisha-android") ?: "daisha-android",
             networkName = prefs.getString(KEY_NETWORK, null)?.takeIf { it.isNotBlank() } ?: defaultNetwork(),
             networkSecret = prefs.getString(KEY_SECRET, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.EASYTIER_SECRET,
             peers = peers,
-            hostname = prefs.getString(KEY_HOSTNAME, "") ?: "",
+            hostname = hostname,
             proxyNetworks = proxy,
         )
     }
@@ -75,6 +83,23 @@ class EasyTierStore(context: Context) {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .ifEmpty { DEFAULT_PEERS }
+
+        /**
+         * 生成稳定的设备唯一 hostname，如 `daisha-TEL-AN10-1a2b`。
+         * 用机型 + ANDROID_ID 末 4 位：同机重装保持一致，不同机必定不同。
+         */
+        private fun buildDefaultHostname(context: Context): String {
+            val model = (Build.MODEL ?: "android")
+                .replace(Regex("[^A-Za-z0-9]+"), "-")
+                .trim('-')
+                .take(16)
+                .ifBlank { "android" }
+            val androidId = runCatching {
+                Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+            }.getOrNull().orEmpty()
+            val suffix = androidId.takeLast(4).ifBlank { "0000" }
+            return "daisha-$model-$suffix"
+        }
 
         private fun defaultProxy(): List<String> =
             BuildConfig.EASYTIER_PROXY

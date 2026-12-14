@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.lanileigh.astrbotchat.net.MatrixRoomApi
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -134,13 +135,55 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
         } ?: emptyReceipts
     }
     val receipts by receiptsLive.observeAsState(emptyList())
+    // 对方（私聊）/ 其他成员（群聊）读到的位置。
+    // SDK 的 getEventReadReceiptsLive(eventId) 只聚合「回执正好指向该事件」的情况，
+    // 对端读到更新的位置时就查不到，导致永远显示未读——这里改为直接查 read position。
+    var peerReadUpTo by remember(lastMineEventId, roomId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(lastMineEventId, events.size, roomId) {
+        val r = session.getRoom(roomId)
+        val peerId = r?.roomSummary()?.directUserId
+        if (r == null || peerId == null || lastMineEventId == null) return@LaunchedEffect
+        // sync 到达前本地库还没更新，轮询几次即可，不必常驻
+        repeat(6) {
+            val upTo = runCatching { r.readService().getUserReadReceipt(peerId) }.getOrNull()
+            if (upTo != null) {
+                peerReadUpTo = upTo
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(1500)
+        }
+    }
+    // 把 read position 换算成「是否读到了我最后一条消息」：优先比时间戳，退化为索引比较
+    val readUpToMe = remember(peerReadUpTo, lastMineEventId, events.size) {
+        val upTo = peerReadUpTo
+        val mine = lastMineEventId
+        if (upTo == null || mine == null) false
+        else if (upTo == mine) true
+        else {
+            val upToTs = events.firstOrNull { it.eventId == upTo }?.root?.originServerTs
+            val mineTs = events.firstOrNull { it.eventId == mine }?.root?.originServerTs
+            if (upToTs != null && mineTs != null) upToTs >= mineTs
+            else {
+                val a = events.indexOfFirst { it.eventId == upTo }
+                val b = events.indexOfFirst { it.eventId == mine }
+                when {
+                    a >= 0 && b >= 0 -> a >= b
+                    // 对方读到的位置不在我这份列表里（跨端可见事件不同）：
+                    // 说明对方读到了比列表更靠后的地方，按已读处理。
+                    a < 0 && b >= 0 -> true
+                    else -> false
+                }
+            }
+        }
+    }
     val readLabel = remember(receipts, isGroup, ChatPrefs.showReadStatus) {
         if (!ChatPrefs.showReadStatus) return@remember ""
         val others = receipts.filter { it.roomMember.userId != myUserId }
         when {
-            others.isEmpty() -> "未读"
-            isGroup -> "${others.size} 人已读"
-            else -> "已读"
+            // 群聊仍用回执人数（要统计"几人已读"）；私聊用 read position，最可靠
+            isGroup -> if (others.size >= 2) "${others.size} 人已读" else if (others.isEmpty() && !readUpToMe) "未读" else "已读"
+            readUpToMe || others.isNotEmpty() -> "已读"
+            else -> "未读"
         }
     }
     val scope = rememberCoroutineScope()
@@ -212,8 +255,23 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
     LaunchedEffect(events.size) {
         if (events.isEmpty()) return@LaunchedEffect
         runCatching { listState.scrollToItem(events.lastIndex) }
-        // 已读回执 + 已读标记一起发，SDK 更新本地数据库后 LiveData 自动刷新会话列表
-        runCatching { room?.readService()?.markAsRead() }
+        // 1) 走 SDK：更新本地已读标记 + 未读红点归零（会话列表依赖它）
+        val rr = runCatching { room?.readService()?.markAsRead() }
+        // 2) 再直发一次 HTTP 回执：SDK 在「本地已认为读过」时会跳过网络请求，
+        //    那样对端永远显示未读。直发保证服务端一定收到 m.read。
+        // 必须用排序后的列表：events 原始顺序不保证是时间升序，
+        // 直接用 lastOrNull 可能取到最旧的事件，导致回执位置错误。
+        val latestRealEventId = sortedEvents.lastOrNull { !it.eventId.startsWith("~") }?.eventId
+        var httpOk: Boolean? = null
+        if (latestRealEventId != null) {
+            val creds = session.sessionParams.credentials
+            httpOk = MatrixRoomApi.sendReadReceipt(
+                homeserver = session.sessionParams.homeServerUrl.orEmpty(),
+                token = creds.accessToken,
+                roomId = roomId,
+                eventId = latestRealEventId,
+            )
+        }
     }
     // 离开聊天页时再兜底标记一次，避免最后一条来不及标记
     DisposableEffect(roomId) {

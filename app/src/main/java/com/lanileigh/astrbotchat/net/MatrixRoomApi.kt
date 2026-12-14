@@ -1,10 +1,13 @@
 package com.lanileigh.astrbotchat.net
 
+import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -15,7 +18,9 @@ import java.util.concurrent.TimeUnit
  * HttpURLConnection 在该环境下会长时间挂起（实测），而 OkHttp 与 Matrix SDK
  * 使用同一网络栈，行为一致可靠。
  *
- * 只做 GET 读取，不通过 HTTP 修改任何状态——所有状态变更仍走 SDK。
+ * 默认只做 GET 读取。唯一例外是 sendReadReceipt：SDK 的 markAsRead() 在
+ * 「本地已认为读过」时会跳过网络请求（SetReadMarkersTask 里的 isEventRead 判断），
+ * 导致对端永远收不到 m.read 回执。这里直连 HTTP 补发，保证已读状态真的能传出去。
  */
 object MatrixRoomApi {
     private const val TAG = "MatrixRoomApi"
@@ -74,4 +79,32 @@ object MatrixRoomApi {
                 null
             }
         }
+
+    /**
+     * 直接向 homeserver 发送 m.read 回执（POST，不能是 PUT——实测 Conduit 对 PUT 返回 405）。
+     * 用于规避 SDK「本地已读就不发」的优化，确保对端能收到已读状态。
+     */
+    suspend fun sendReadReceipt(
+        homeserver: String,
+        token: String,
+        roomId: String,
+        eventId: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val base = homeserver.trimEnd('/')
+            val url = "$base/_matrix/client/v3/rooms/${Uri.encode(roomId)}/receipt/m.read/${Uri.encode(eventId)}"
+            val request = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .post("{}".toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(request).execute().use { resp ->
+                Log.i(TAG, "receipt ${roomId.take(14)}/${eventId.take(12)} -> HTTP ${resp.code}")
+                resp.isSuccessful
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "sendReadReceipt failed", t)
+            false
+        }
+    }
 }
