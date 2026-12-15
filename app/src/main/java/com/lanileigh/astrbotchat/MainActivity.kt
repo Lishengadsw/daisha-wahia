@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import android.content.res.Configuration
 import com.lanileigh.astrbotchat.easytier.EasyTierController
+import com.lanileigh.astrbotchat.system.RefreshRateController
 import com.lanileigh.astrbotchat.easytier.EasyTierStore
 import com.lanileigh.astrbotchat.ui.KaiTiFontFamily
 import com.lanileigh.astrbotchat.ui.MatrixRoot
@@ -94,6 +95,8 @@ class MainActivity : ComponentActivity() {
         // 但必须等首帧画完再连：EasyTierStore 走 EncryptedSharedPreferences，
         // 首次初始化要生成密钥，同步执行会白屏/卡住两秒以上。
         window.decorView.post { connectNetwork() }
+        // 高刷屏适配：按用户选择的刷新率模式应用（自动 = 跟随系统）
+        window.decorView.post { RefreshRateController.applyStored(this) }
     }
 
     override fun onResume() {
@@ -107,6 +110,8 @@ class MainActivity : ComponentActivity() {
                 s.syncService().startSync(true)
             }
         }
+        // 回前台重新应用刷新率选择（系统在后台可能已经重置窗口帧率）
+        RefreshRateController.applyStored(this)
     }
 
     private fun connectNetwork() {

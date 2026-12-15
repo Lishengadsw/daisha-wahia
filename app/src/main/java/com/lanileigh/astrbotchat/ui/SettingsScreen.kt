@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import com.lanileigh.astrbotchat.system.RefreshRateController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -155,6 +156,7 @@ fun SettingsScreen(
                 SettingsRow("主题", com.lanileigh.astrbotchat.ui.ThemeState.label()) { dialog = "theme" }
                 SettingsRow("字体大小", com.lanileigh.astrbotchat.ui.FontState.label()) { dialog = "fontsize" }
                 SettingsRow("聊天气泡", "纯色渐变立体") { dialog = "bubble" }
+                SettingsRow("屏幕刷新率", RefreshRateController.label(context)) { dialog = "refreshrate" }
             }
             // 存储
             SettingsGroup("存储") {
@@ -193,6 +195,31 @@ fun SettingsScreen(
             title = { Text(dialogTitle(key), color = InkPrimary) },
             text = {
                 when (key) {
+                    "refreshrate" -> Column {
+                        val act = RefreshRateController.activityOf(context)
+                        val rates = act?.let { RefreshRateController.supportedRates(it) } ?: emptyList()
+                        val cur = RefreshRateController.storedMode(context)
+                        // 自动 + 设备支持的每个档位（60/90/120/144/165 只显示设备真实支持的）
+                        // 取整显示（60.000004Hz → 60Hz），并按整数去重
+                        val options = listOf("auto" to "自动（跟随系统）") +
+                            rates.map { f -> Math.round(f) }.distinct().map { r -> "$r" to "${r}Hz" }
+                        options.forEach { (mode, label) ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                                    RefreshRateController.saveMode(context, mode)
+                                    act?.let { RefreshRateController.apply(it, mode) }
+                                    dialog = null
+                                }.padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(if (cur == mode) "● " else "○  ", color = Caramel)
+                                Text(label, color = InkPrimary, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (rates.isEmpty()) {
+                            Text("未读取到屏幕刷新率信息", color = InkSecondary, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                     "theme" -> Column {
                         listOf("light" to "浅色", "dark" to "深色", "system" to "跟随系统").forEach { (mode, label) ->
                             Row(
@@ -369,6 +396,7 @@ private fun dialogTitle(key: String) = when (key) {
     "cachedetail" -> "缓存明细"
     "update" -> "检查更新"
     "bubble" -> "聊天气泡"
+    "refreshrate" -> "屏幕刷新率"
     "clearcache" -> "清理缓存"
     "storage" -> "本地存储"
     "persona" -> "人格注册表"
