@@ -46,11 +46,11 @@ internal fun personaCodeFromDescriptor(value: String): String? {
 }
 
 /**
- * 原图铺满生成背景：完整解码原始分辨率，不做采样、不预缩放、不加蒙层、不模糊。
+ * 生成与开屏动画同等清晰度的立绘背景。
  *
- * 铺满由 Compose 的 Image(ContentScale.Crop) 用 GPU 完成，避免在 Bitmap 上
- * 先放大到屏幕再裁切造成的有损重采样（那正是背景发糊的原因）。
- * 立绘 WebP 已压缩到 1024x1536 / 单张约 40-150KB，原图解码不会 OOM。
+ * 背景源图用开屏同款 2048x3072 高清立绘（低清 1024 源放大必然发糊）。
+ * 采样策略与开屏一致：按屏幕宽度 2 的幂下采样到接近屏幕宽度，
+ * 保留高清源锐利细节的同时避免解码整张大图。铺满由 Image(ContentScale.Crop) 完成。
  */
 internal fun createPersonaBackdrop(
     context: Context,
@@ -59,14 +59,22 @@ internal fun createPersonaBackdrop(
     height: Int,
 ): ChatBackdrop {
     return try {
-        // inSampleSize=1：完整原始像素解码，不降采样
-        val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
-        val original = context.resources.openRawResource(resId).use {
+        // 与开屏动画同样的采样策略：按屏幕宽度 2 的幂采样。
+        // 背景源图是 2048x3072 高清版（同开屏），下采样到接近屏幕宽度，
+        // 既保留锐利细节又不浪费内存；直接用低清源放大才会糊。
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.resources.openRawResource(resId).use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        val targetWidth = width * 0.9f
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = context.resources.openRawResource(resId).use {
             BitmapFactory.decodeStream(it, null, opts)
         } ?: return createDefaultChatBackdrop(width, height)
-        // display / glass / source 用同一张原图；glass 层当前未被使用
-        val image = original.asImageBitmap()
-        ChatBackdrop(image, image, original)
+        val image = decoded.asImageBitmap()
+        ChatBackdrop(image, image, decoded)
     } catch (t: Throwable) {
         createDefaultChatBackdrop(width, height)
     }
