@@ -340,6 +340,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
                     Box(
                         Modifier
                             .size(48.dp)
+                            .clip(CircleShape)
                             .clickable(onClick = onBack),
                         contentAlignment = Alignment.Center
                     ) {
@@ -461,7 +462,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
                 horizontalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 Column(
-                    modifier = Modifier.clickable {
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
                         showPlusMenu = false
                         picker.launch(true)
                     },

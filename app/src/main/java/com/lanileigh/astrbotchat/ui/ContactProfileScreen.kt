@@ -3,6 +3,7 @@ package com.lanileigh.astrbotchat.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,7 +76,7 @@ fun ContactProfileScreen(
                         "‹",
                         color = InkPrimary,
                         style = MaterialTheme.typography.headlineMedium,
-                        modifier = Modifier.padding(start = 16.dp, end = 8.dp).clickable { onBack() }
+                        modifier = Modifier.padding(start = 16.dp, end = 8.dp).clip(CircleShape).clickable { onBack() }
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = CreamBg)
@@ -135,6 +137,7 @@ fun ContactProfileScreen(
                     color = Danger,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { confirmRemove = true }
                         .padding(vertical = 14.dp),
                     textAlign = TextAlign.Center

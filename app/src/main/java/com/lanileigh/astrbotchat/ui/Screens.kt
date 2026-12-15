@@ -374,6 +374,7 @@ private fun SessionRow(repo: ChatRepository, session: SessionEntity, onClick: ()
     Row(
         Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -452,6 +453,7 @@ private fun GroupRow(repo: ChatRepository, group: GroupEntity, onClick: () -> Un
     Row(
         Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -590,6 +592,7 @@ private fun MePane(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable {
                                         editingRegistry = entry
                                         showRegistryDialog = true

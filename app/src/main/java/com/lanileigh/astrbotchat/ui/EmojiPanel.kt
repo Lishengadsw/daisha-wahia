@@ -241,6 +241,7 @@ fun EmojiPanel(
                                     Box(
                                         Modifier
                                             .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
                                             .clickable { onPick(k) }
                                             .padding(vertical = 6.dp, horizontal = 4.dp),
                                         contentAlignment = Alignment.Center

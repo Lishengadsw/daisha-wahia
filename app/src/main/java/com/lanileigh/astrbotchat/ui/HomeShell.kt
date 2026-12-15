@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -780,6 +781,7 @@ private fun ContactsTab(
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { onOpenProfile(userId, name, room, true) }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -805,7 +807,7 @@ private fun ContactsTab(
                 }
                 items(items = strangerEntries, key = { triple: Triple<String, String, RoomSummary?> -> "s_" + triple.first }) { (userId, name, room) ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onOpenProfile(userId, name, room, false) }
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpenProfile(userId, name, room, false) }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1215,7 +1217,7 @@ private fun MeTab(
             shape = RoundedCornerShape(20.dp)
         ) {
             Row(
-                Modifier.fillMaxWidth().clickable(onClick = onSwitchAccount).padding(16.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onSwitchAccount).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AvatarImage(

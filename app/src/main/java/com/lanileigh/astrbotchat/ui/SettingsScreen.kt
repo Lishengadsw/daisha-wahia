@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -96,7 +98,7 @@ fun SettingsScreen(
             TopAppBar(
                 title = { Text("设置", color = InkPrimary, fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
-                    Box(Modifier.size(48.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).clickable { onBack() }, contentAlignment = Alignment.Center) {
                         BackChevron(tint = Caramel, size = 24.dp)
                     }
                 },
@@ -193,7 +195,7 @@ fun SettingsScreen(
                     "theme" -> Column {
                         listOf("light" to "浅色", "dark" to "深色", "system" to "跟随系统").forEach { (mode, label) ->
                             Row(
-                                Modifier.fillMaxWidth().clickable {
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
                                     com.lanileigh.astrbotchat.ui.ThemeState.updateMode(mode)
                                     appearancePrefs.edit().putString("theme_mode", mode).apply()
                                     dialog = null
@@ -211,7 +213,7 @@ fun SettingsScreen(
                     "fontsize" -> Column {
                         listOf(0.9f to "小", 1.0f to "标准", 1.15f to "大").forEach { (v, label) ->
                             Row(
-                                Modifier.fillMaxWidth().clickable {
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
                                     com.lanileigh.astrbotchat.ui.FontState.updateScale(v)
                                     appearancePrefs.edit().putFloat("font_scale", v).apply()
                                     dialog = null
@@ -323,7 +325,10 @@ private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun SettingsRow(label: String, value: String, danger: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, Modifier.weight(1f), color = if (danger) Danger else InkPrimary, style = MaterialTheme.typography.bodyMedium)
