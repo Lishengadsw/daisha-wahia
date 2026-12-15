@@ -196,9 +196,12 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
                 is BackgroundDescriptor.Preset -> createPresetChatBackdrop(desc.preset, w, h)
                 is BackgroundDescriptor.Image -> createImageChatBackdrop(context, desc.uri, w, h)
                 is BackgroundDescriptor.Persona -> {
-                    // auto：按对方 userId 取人格 code；群聊/陌生人落全家福
+                    // auto：按对方 userId 取人格 code；群聊 / 非人格私聊不显示立绘，
+                    // 回退默认背景（不用全家福）
                     val code = desc.code ?: personaCodeOf(room?.roomSummary()?.directUserId)
-                    createPersonaBackdrop(context, portraitResOf(code), w, h)
+                    val resId = portraitResOf(code)
+                    if (resId != null) createPersonaBackdrop(context, resId, w, h)
+                    else createDefaultChatBackdrop(w, h)
                 }
             }
         }

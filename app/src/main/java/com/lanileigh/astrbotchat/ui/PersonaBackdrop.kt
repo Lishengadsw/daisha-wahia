@@ -10,8 +10,8 @@ import com.lanileigh.astrbotchat.R
  * 人格立绘背景：把人格编号（p00 / i01 等）映射到内置立绘资源，
  * 并在聊天页根据对方 Matrix userId 自动选用。
  *
- * 立绘是 `drawable-nodpi/bg_<code>.webp`（1024x1536，原图铺满）。
- * 全家福 `bg_family.webp` 作为群聊 / 无法识别人格时的兜底。
+ * 立绘是 `drawable-nodpi/bg_<code>.webp`（开屏同款 2048x3072 高清源）。
+ * 群聊 / 非人格私聊不显示立绘，由调用方用默认背景兜底。
  */
 
 /** 人格 code → 立绘资源 id。 */
@@ -35,9 +35,9 @@ internal fun personaCodeOf(userId: String?): String? {
     return localpart.takeIf { it in PORTRAIT_BY_CODE }
 }
 
-/** 立绘资源 id；未知 code 返回全家福。 */
-internal fun portraitResOf(code: String?): Int =
-    code?.let { PORTRAIT_BY_CODE[it.lowercase()] } ?: R.drawable.bg_family
+/** 人格 code → 立绘资源 id；非人格（群聊 / 普通私聊）返回 null，由调用方回退默认背景。 */
+internal fun portraitResOf(code: String?): Int? =
+    code?.let { PORTRAIT_BY_CODE[it.lowercase()] }
 
 /** 从背景描述符值里取出 persona code；`persona:auto` 由调用方用对方 userId 解析。 */
 internal fun personaCodeFromDescriptor(value: String): String? {
