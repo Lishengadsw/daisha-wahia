@@ -1,29 +1,34 @@
-# 黛莎·瓦希娅 v0.18.12
+# 黛莎·瓦希娅 v0.18.13
 
-高刷新率屏幕适配（60–165Hz），自动 + 手动。
+修「屏幕刷新率手动切换后没生效」。
 
-## 功能
-设置 → 外观 → **屏幕刷新率**：
-- **自动（跟随系统）**：不干预，由系统调度（显示当前如「自动（90Hz）」）
-- **手动档位**：列表只显示**设备实际支持**的刷新率（60Hz / 90Hz / 120Hz / 144Hz / 165Hz 等）
-  - 选 60Hz 会立即把窗口锁到 60Hz 的 Display.Mode
-  - 选回自动恢复默认
+## 问题
+设置里选 60Hz，实际还是 90Hz 高刷。
 
-## 实现
-- 新增 `system/RefreshRateController.kt`：
-  - `supportedRates()`：读 `Display.supportedModes` 去重升序
-  - `apply(mode)`：统一走 `WindowManager.LayoutParams.preferredDisplayModeId`
-    （API 23+，minSdk 24 全覆盖；auto 置 0 交回系统）
-  - `Mode` 存在 `appearance` 偏好文件的 `refresh_rate_mode`
-- 注入：`MainActivity.onCreate` + `onResume` 应用当前设置（回前台重设，防系统重置）
-- 设置页：外观分组新增「屏幕刷新率」行，对话框列「自动 + 支持档位」
+## 排查（实测数据）
+1. `dumpsys SurfaceFlinger` 显示 `refresh-rate: 90.0 fps`、gfxinfo 帧时间 5–10ms → 确实没降
+2. 设置值 `refresh_rate_mode=60` 正确
+3. 逐项测试「生效时机」：
+   - 运行中改 attributes → 不生效
+   - `recreate()` → 不生效
+   - `finish()+startActivity` → 不生效
+   - `CLEAR_TASK` 重启 → 不生效
+   - **强制杀进程冷启动** → 生效（90→60/60→90 都生效）
+4. 结论：`preferredDisplayModeId` 只在**进程冷启动**时被 WindowManager 读取；
+   同进程换窗口都不重读。AlarmManager 杀进程后拉起也被系统拦截（华为 Android 10）。
 
-## 已知
-- `Window.setFrameRate` 在 Android 10（目标机型）不可用，未采用；统一 preferredDisplayModeId
-- 档位显示取整（60.000004Hz → 60Hz），并按整数去重
+## 修复
+- 手动选择保存后，**Toast 提示「已选择 60Hz，重启 App 后生效」**
+- 重启 App 冷启动时在窗口创建前应用（`onCreate` 第一行）→ 生效
+- 移除无效的 recreate / AlarmManager 重启逻辑
+
+## 限制（Android 10）
+本机（华为 TEL-AN10 / 荣耀 HRY-AL00a）是 Android 10，没有 API 30+ 的
+`Window.setFrameRate` 即时接口，因此手动切换需重启 App 生效；自动模式跟随系统无此限制。
 
 ## 验证
-- 华为 TEL-AN10（Android 10，90Hz 屏）：显示「自动（90Hz）」，对话框 自动/60Hz/90Hz，
-  选 60Hz → 立即显示 60Hz，选自动 → 恢复「自动（90Hz）」✓
+- 设 90 → 杀进程启动 → SurfaceFlinger 90fps ✓
+- 设 60 → Toast 提示 → 杀进程启动 → 60fps ✓
+- 再设 90 → 杀进程启动 → 90fps ✓（0 崩溃）
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a，约 133 MB）。

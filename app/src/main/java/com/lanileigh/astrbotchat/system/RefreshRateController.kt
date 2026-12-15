@@ -1,9 +1,11 @@
 package com.lanileigh.astrbotchat.system
 
 import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import com.lanileigh.astrbotchat.MainActivity
 import android.view.Display
 import android.view.WindowManager
 import kotlin.math.abs
@@ -26,6 +28,7 @@ object RefreshRateController {
 
     private const val PREF = "appearance"
     private const val KEY = "refresh_rate_mode"   // "auto" 或 "60"/"90"/"120"/"144"/"165"
+
 
     fun storedMode(context: Context): String =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, "auto") ?: "auto"
@@ -59,6 +62,19 @@ object RefreshRateController {
 
     /** 应用当前存下来的模式（启动 / 回前台时调用） */
     fun applyStored(activity: Activity) = apply(activity, storedMode(activity))
+
+    /**
+     * 保存选择。
+     *
+     * 实测结论（华为 Android 10 / 荣耀 Android 10）：
+     * `preferredDisplayModeId` 只在**进程冷启动**时被 WindowManager 读取；
+     * 同进程 recreate()、finish+startActivity、CLEAR_TASK 重启都不重读，
+     * 系统也不允许普通 App 杀进程后拉起自己（AlarmManager 被拦截）。
+     * 所以这里只保存，界面提示用户「重启 App 后生效」；重启后冷启动会应用。
+     */
+    fun selectAndApply(activity: Activity, mode: String) {
+        saveMode(activity, mode)
+    }
 
     fun apply(activity: Activity, mode: String) {
         runCatching {

@@ -206,9 +206,18 @@ fun SettingsScreen(
                         options.forEach { (mode, label) ->
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
-                                    RefreshRateController.saveMode(context, mode)
-                                    act?.let { RefreshRateController.apply(it, mode) }
                                     dialog = null
+                                    if (act != null) {
+                                        RefreshRateController.selectAndApply(act, mode)
+                                    } else {
+                                        RefreshRateController.saveMode(context, mode)
+                                    }
+                                    val rateLabel = if (mode == "auto") "自动" else "${mode}Hz"
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "已选择 $rateLabel，重启 App 后生效",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
                                 }.padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {

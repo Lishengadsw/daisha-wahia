@@ -84,6 +84,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var vpnPermission: ActivityResultLauncher<Intent>
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 刷新率必须在窗口创建之前设置：preferredDisplayModeId 只在 Window
+        // 加入 WindowManager 时被读取，晚于 setContent 再改不会生效。
+        RefreshRateController.applyStored(this)
         vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) connectNetwork()
         }
@@ -95,8 +98,6 @@ class MainActivity : ComponentActivity() {
         // 但必须等首帧画完再连：EasyTierStore 走 EncryptedSharedPreferences，
         // 首次初始化要生成密钥，同步执行会白屏/卡住两秒以上。
         window.decorView.post { connectNetwork() }
-        // 高刷屏适配：按用户选择的刷新率模式应用（自动 = 跟随系统）
-        window.decorView.post { RefreshRateController.applyStored(this) }
     }
 
     override fun onResume() {
