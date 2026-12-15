@@ -1,6 +1,10 @@
 # 版本记录
 
-## v0.18.14 — 修多个 tester 会话复发（当前版本）
+## v0.18.15 — 底层代码审查与整理（当前版本）
+
+- 抽离 ChatReadState（修 remember key 漏 readUpToMe、去掉 events.size 轮询）与 RoomVisibility。
+
+## v0.18.14 — 修多个 tester 会话复发
 
 - visibleRooms 按 directUserId 去重（同 peer 只显示一个）；同 peer 空重复 direct 房自动 leave。
 

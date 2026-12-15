@@ -1,27 +1,37 @@
-# 黛莎·瓦希娅 v0.18.14
+# 黛莎·瓦希娅 v0.18.15
 
-修消息列表再次出现「多个 tester 会话」。
+底层代码审查与整理：把聊天/群聊里「打补丁堆出来的逻辑」收拢，不改变行为。
 
-## 现象
-荣耀的消息列表里又出现 3 个 tester 会话：1 个有消息（消息已撤回），2 个「还没有消息」。
+## 审查发现的补丁堆积
 
-## 根因
-- 不是之前修过的「幽灵邀请 / 空房间」（那些是 SDK 本地残留、服务端没有）。
-- 这次是**服务端真实存在多个同 peer 的 direct 房**：历史上反复邀请/接受累积了 3 个 direct 房，且都带 `directUserId = tester`。
-- `visibleRooms` 只过滤了「无标识 + 无消息」的幽灵房 —— 这 2 个空房有 direct 标记和名字（tester），**没被过滤**，也**没有做同 peer 去重**。
+### ChatScreen.kt 已读逻辑（77 行、4 层）
+- 三次修复叠加：HTTP 回执（v0.18.2）/ 双重证据（v0.18.6）/ 回执人数
+- 实际 bug：`readLabel` 的 `remember` key **漏了 `readUpToMe`** ——
+  peerReadUpTo 轮询更新后标签不重算（可能一直显旧值）
+- 性能：`LaunchedEffect(lastMineEventId, events.size, roomId)` 让**每次收到任何消息**
+  都重跑 6×1.5s 的 peer read position 轮询
 
-## 修复
-1. **显示去重**：`visibleRooms` 按 `directUserId` 分组，同一个 peer 只显示排序后的第一个（置顶 / 最新消息优先）。
-2. **自动清理**：`serverJoined` 后的清理逻辑新增——同 peer 多个 direct 房时，保留有消息/最新消息的那个，其余**没消息的空房自动 `leaveRoom`**，从服务端清掉。
-3. 之前「本地有服务端没有」的幽灵房清理保留不变。
+### HomeShell.kt 会话可见性（3 层过滤 + 去重 + 2 段清理）
+- 过滤链：JOIN → dismissed → 幽灵房 → 同 peer 去重
+- 清理：幽灵房 leave + 同 peer 空 direct 房 leave
+- 散落在 `RoomListTab` 里，与 UI 状态混在一起
 
-## 验证（荣耀 HRY-AL00a）
-- 安装新版启动：3 个 tester → **只剩 1 个**（有消息的那个）✓
-- 等 8 秒让清理执行，force-stop 重启：**仍然 1 个**（服务端已清）✓
-- 0 崩溃
+## 重构
+1. 新增 `ui/ChatReadState.kt` — `rememberReadLabel(...)`：
+   - 收拢 read position 轮询 + receipts + 最终标签
+   - **修**：`remember` key 补上 `readUpToMe`（之前漏了）
+   - **修**：轮询只依赖 `lastMineEventId`（去掉 `events.size`），不再每收到消息都重跑
+2. 新增 `ui/RoomVisibility.kt`：
+   - `visibleRoomsOf(rooms, roomPrefs)` — 纯函数（JOIN/未 dismiss/非幽灵/同 peer 去重）
+   - `cleanupRooms(rooms, serverJoined, session)` — 幽灵房 + 同 peer 空房 leave
+3. `ChatScreen.kt`：删掉旧已读块（−77 行），改调 `rememberReadLabel`
+4. `HomeShell.kt`：`RoomListTab` 改调 `visibleRoomsOf` / `cleanupRooms`
 
-## 说明
-之前的 v0.12.x 修的是「幽灵邀请/空房」（SDK 本地缓存残留，服务端没有）。
-本次是**同 peer 多个真实 direct 房**，是另一个根因——之前确实没覆盖到，所以会"反复出现"。
+## 回归验证（华为 ↔ 荣耀）
+- 启动 0 崩溃；荣耀列表仍是 1 个 tester（去重有效）
+- 荣耀进会话 → 已读；华为发消息 → 未读；荣耀收到后 → 华为「已读」✓
+- 消息收发正常
+
+说明：这是行为等价重构（除两个已修 bug），未改发送/撤回/图片/群聊交互。
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a，约 133 MB）。

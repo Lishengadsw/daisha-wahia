@@ -115,8 +115,8 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
     val listState = rememberLazyListState()
 
     // ---- 已读状态 ----
+    // 逻辑收拢到 ui/ChatReadState.kt（私聊 read position + receipts 双证据，群聊按回执人数）。
     // 只关心「自己发的最后一条」：微信也是这样，历史消息不逐个标已读。
-    // 数据源是 Matrix 的 m.read 回执（实测人格账号也会发回执）。
     val myUserId = session.myUserId
     // 必须基于「排序后」的列表判断，否则最后一条自己的消息可能算错位置
     val sortedEvents = remember(events) {
@@ -128,69 +128,15 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
     val lastMineEventId = remember(sortedEvents, lastMineIndex) {
         sortedEvents.getOrNull(lastMineIndex)?.eventId
     }
-    val emptyReceipts = remember { androidx.lifecycle.MutableLiveData<List<org.matrix.android.sdk.api.session.room.model.ReadReceipt>>(emptyList()) }
-    val receiptsLive = remember(lastMineEventId, roomId) {
-        // local echo（~ 开头）还没被服务端确认，查它的回执没有意义，
-        // 反而会因为匹配到旧状态导致「刚发出就显示已读」。
-        val eid = lastMineEventId?.takeIf { !it.startsWith("~") }
-        eid?.let {
-            runCatching { session.getRoom(roomId)?.readService()?.getEventReadReceiptsLive(it) }.getOrNull()
-        } ?: emptyReceipts
-    }
-    val receipts by receiptsLive.observeAsState(emptyList())
-    // 对方（私聊）/ 其他成员（群聊）读到的位置。
-    // SDK 的 getEventReadReceiptsLive(eventId) 只聚合「回执正好指向该事件」的情况，
-    // 对端读到更新的位置时就查不到，导致永远显示未读——这里改为直接查 read position。
-    var peerReadUpTo by remember(lastMineEventId, roomId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(lastMineEventId, events.size, roomId) {
-        val r = session.getRoom(roomId)
-        val peerId = r?.roomSummary()?.directUserId
-        if (r == null || peerId == null || lastMineEventId == null) return@LaunchedEffect
-        // sync 到达前本地库还没更新，轮询几次即可，不必常驻
-        repeat(6) {
-            val upTo = runCatching { r.readService().getUserReadReceipt(peerId) }.getOrNull()
-            if (upTo != null) {
-                peerReadUpTo = upTo
-                return@LaunchedEffect
-            }
-            kotlinx.coroutines.delay(1500)
-        }
-    }
-    // 把 read position 换算成「是否读到了我最后一条消息」：优先比时间戳，退化为索引比较
-    val readUpToMe = remember(peerReadUpTo, lastMineEventId, events.size) {
-        val upTo = peerReadUpTo
-        val mine = lastMineEventId
-        if (upTo == null || mine == null) false
-        else if (upTo == mine) true
-        else {
-            val upToTs = events.firstOrNull { it.eventId == upTo }?.root?.originServerTs
-            val mineTs = events.firstOrNull { it.eventId == mine }?.root?.originServerTs
-            if (upToTs != null && mineTs != null) upToTs >= mineTs
-            else {
-                val a = events.indexOfFirst { it.eventId == upTo }
-                val b = events.indexOfFirst { it.eventId == mine }
-                when {
-                    a >= 0 && b >= 0 -> a >= b
-                    // 对方读到的位置不在我这份列表里（跨端可见事件不同）：
-                    // 说明对方读到了比列表更靠后的地方，按已读处理。
-                    a < 0 && b >= 0 -> true
-                    else -> false
-                }
-            }
-        }
-    }
-    val readLabel = remember(receipts, isGroup, ChatPrefs.showReadStatus) {
-        if (!ChatPrefs.showReadStatus) return@remember ""
-        val others = receipts.filter { it.roomMember.userId != myUserId }
-        when {
-            // 群聊仍用回执人数（要统计"几人已读"）；私聊用 read position，最可靠
-            isGroup -> if (others.size >= 2) "${others.size} 人已读" else if (others.isEmpty() && !readUpToMe) "未读" else "已读"
-            // 两条证据取或：① 对方 read position 越过我的消息（覆盖"读到更新位置"的情况）
-            //            ② 这条消息的 receipts 里有对方（SDK 精确匹配该 eventId）
-            readUpToMe || others.isNotEmpty() -> "已读"
-            else -> "未读"
-        }
-    }
+    val readLabel = rememberReadLabel(
+        session = session,
+        roomId = roomId,
+        sortedEvents = sortedEvents,
+        myUserId = myUserId,
+        isGroup = isGroup,
+        lastMineIndex = lastMineIndex,
+        lastMineEventId = lastMineEventId,
+    )
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val emojiRecents = remember {

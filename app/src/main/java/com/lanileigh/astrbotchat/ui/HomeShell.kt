@@ -452,50 +452,13 @@ private fun RoomListTab(
     // 在 rooms 还是空列表时跑完，什么都没清掉——这是之前的 bug）。
     LaunchedEffect(serverJoined, rooms.size) {
         val server = serverJoined ?: return@LaunchedEffect
-        rooms.filter { it.membership == Membership.JOIN && it.roomId !in server }
-            .forEach { ghost ->
-                withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(ghost.roomId) } }
-            }
-        // 同一个人可能积压了多个 direct 房（历史上反复邀请/接受造成）。
-        // 保留有消息的那个，没消息的重复房自动 leave，从源头清掉「多个 tester 会话」。
-        rooms.filter { it.membership == Membership.JOIN && it.directUserId != null }
-            .groupBy { it.directUserId }
-            .forEach { (_, group) ->
-                if (group.size <= 1) return@forEach
-                val keep = group.maxByOrNull {
-                    it.latestPreviewableEvent?.root?.originServerTs ?: 0L
-                }
-                group.filter { it.roomId != keep?.roomId }.forEach { dup ->
-                    val noMsg = dup.latestPreviewableEvent?.root?.eventId == null &&
-                        (dup.notificationCount ?: 0) == 0
-                    if (noMsg) {
-                        withContext(Dispatchers.IO) { runCatching { session.roomService().leaveRoom(dup.roomId) } }
-                    }
-                }
-            }
+        cleanupRooms(rooms, server, session)
     }
     // 消息列表只显示已加入的房间。Matrix 房间邀请不作为消息展示——
     // 好友邀请统一走联系人页的「好友请求」（服务端好友 API，稳定可靠）。
     // 这样也彻底避免 SDK 本地残留 INVITE 变成幽灵邀请卡列表。
     val visibleRooms = remember(rooms, prefsVersion) {
-        val sorted = rooms.filter { room ->
-            if (room.membership != Membership.JOIN || roomPrefs.isDismissed(room.roomId)) return@filter false
-            // 幽灵房：既没有群名、也不是 direct、又没有任何消息 —— SDK 里残留的空壳，
-            // 只会在列表里显示一串 roomId。服务端清理是异步的，这里同步挡一下，
-            // 避免用户看到莫名其妙的 !xxx:domain 条目。
-            val noIdentity = room.name.isBlank() && !room.isDirect
-            val noMessages = room.latestPreviewableEvent?.root?.eventId == null &&
-                    (room.notificationCount ?: 0) == 0
-            !(noIdentity && noMessages)
-        }.sortedWith(compareByDescending<RoomSummary> { roomPrefs.isPinned(it.roomId) }
-            .thenByDescending { it.latestPreviewableEvent?.root?.originServerTs ?: 0L })
-        // 同一个 peer 的 direct 房只显示一个（排序后第一个 = 置顶/最新消息）。
-        // 历史上反复邀请/接受会积压多个 direct 房，之前全部列出 → 「多个 tester 会话」。
-        val seenPeers = HashSet<String>()
-        sorted.filter { room ->
-            val peer = room.directUserId ?: return@filter true
-            seenPeers.add(peer)
-        }
+        visibleRoomsOf(rooms, roomPrefs)
     }
 
     LazyColumn(
