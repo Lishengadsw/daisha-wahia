@@ -2,9 +2,11 @@
 
 独立的 AI 角色聊天 Android 客户端。多个人格以**真实 Matrix 账号**共存——每个人格都有自己的身份、账号和记忆，彼此不知道对方的真实身份。
 
-> 当前版本：**v0.18.8**
+> 当前版本：**v0.18.8** · [最新 Release](https://github.com/Lishengadsw/daisha-wahia/releases/latest) · [更新日志](CHANGELOG.md)
 > 平台：Android / arm64-v8a
 > 用途：内部团队使用，不上架应用商店
+
+**最近更新（v0.18.2 → v0.18.8）**：EasyTier 多设备 IP 冲突修复、已读回执（HTTP 直发 + 双重判断）、图片选择直进相册、未读角标、群聊邀请入口、群加入 HTTP 直连 + timeline 重建、图片/头像进程级缓存、Tab 与聊天页过渡动画。详见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
 
 ---
 
@@ -120,7 +122,7 @@ sh install-apk.sh    # adb 安装到已连接设备
 - 仅 Android / arm64-v8a，32 位机型无法运行（原生库无 armeabi-v7a）。
 - homeserver、注册站、AstrBot 人格由独立服务端维护，不在本仓库。
 - Matrix 用户 ID 绑定 server name，更换域名无法无损迁移。
-- 旧设备（Android 10 及以下）没有系统照片选择器，图片选择走 `ACTION_GET_CONTENT` 并优先匹配设备图库应用。
+- 旧设备（Android 10 及以下）没有系统照片选择器。图片选择**优先 `ACTION_PICK`**（华为/荣耀图库只注册它，不响应 `GET_CONTENT`），枚举不到图库才回退 `GET_CONTENT`。
 
 ---
 
