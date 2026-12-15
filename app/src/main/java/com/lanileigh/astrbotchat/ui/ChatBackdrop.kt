@@ -110,40 +110,24 @@ fun createPresetChatBackdrop(
     return buildBackdrop(base, w, h)
 }
 
-/** 从相册 Uri 生成背景：缩放 + 轻微奶油色蒙层，保证气泡文字可读。 */
+/** 从相册 Uri 生成背景：完整原图解码，不采样、不缩放、不加蒙层（铺满由 Image Crop 完成）。 */
 fun createImageChatBackdrop(
     context: Context,
     uriString: String,
     width: Int,
     height: Int,
 ): ChatBackdrop {
-    val w = width.coerceAtLeast(1)
-    val h = height.coerceAtLeast(1)
     try {
         val uri = Uri.parse(uriString)
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, bounds)
-        }
-        val sample = maxOf(
-            1,
-            minOf(bounds.outWidth / w, bounds.outHeight / h).coerceAtLeast(1)
-        )
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val decoded = context.contentResolver.openInputStream(uri)?.use {
+        // inSampleSize=1：保留原始像素，避免预缩放/重采样导致发糊
+        val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
+        val original = context.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, opts)
-        } ?: return createDefaultChatBackdrop(w, h)
-
-        val scaled = Bitmap.createScaledBitmap(decoded, w, h, true)
-        if (scaled !== decoded) decoded.recycle()
-        val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#33FFFDF8")
-            style = Paint.Style.FILL
-        }
-        Canvas(scaled).drawRect(0f, 0f, w.toFloat(), h.toFloat(), scrim)
-        return buildBackdrop(scaled, w, h)
+        } ?: return createDefaultChatBackdrop(width, height)
+        val image = original.asImageBitmap()
+        return ChatBackdrop(image, image, original)
     } catch (t: Throwable) {
-        return createDefaultChatBackdrop(w, h)
+        return createDefaultChatBackdrop(width, height)
     }
 }
 

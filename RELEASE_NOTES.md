@@ -1,18 +1,13 @@
-# 黛莎·瓦希娅 v0.18.17
+# 黛莎·瓦希娅 v0.18.18
 
-人格立绘背景：把 10 个人格的立绘/头像内置进 APP，聊天页按对话人格自动匹配立绘铺满。
+聊天背景清晰度修复：全部改用原图。
 
-## 功能
-- **人格立绘背景**：进入某人格的私聊，自动用 TA 的立绘作背景（原图铺满，不淡化）。
-  - 覆盖 P00/P01/P03/P04/P05/P06/P08/P09/I01/I02 共 10 个人格
-  - 群聊 / 无法识别人格时用「瓦希娅一家」全家福兜底
-  - 仍可在「背景」里手动选预设或相册图覆盖（手动设置优先）
-- **人格头像更新**：10 个人格头像换成新版（更清晰的 WebP）。
-- 立绘 21 张（10 立绘 + 10 头像 + 全家福）转 WebP，28.4MB → 1.4MB，APK 体积几乎不变。
+## 修复
+- **背景发糊**：之前人格立绘在 Bitmap 上先 centerCrop 放大到屏幕尺寸再裁切，等于多做一次有损重采样；相册背景还叠加了奶油蒙层。现在全部改为**原图完整解码**（inSampleSize=1，不采样、不预缩放、不加蒙层），铺满交给 Compose `Image(ContentScale.Crop)` 用 GPU 完成。
+- 立绘（1024x1536 WebP，单张 40-150KB）和相册图都保持原始像素，人物发丝/五官/线条清晰。
 
-## 实现
-- `ui/PersonaBackdrop.kt`：`@p00:...` → `p00` → `R.drawable.bg_p00` 映射 + 采样解码 + centerCrop 铺满（防 OOM）。
-- `BackgroundDescriptor` 新增 `Persona(code)` 类型（`persona:auto` = 自动按对方 userId）。
-- `ChatBackgroundStore` 默认背景改为 `persona:auto`；旧用户的 preset/uri 手动设置不受影响。
+## 涉及
+- `ui/PersonaBackdrop.kt`：createPersonaBackdrop 简化为原图解码。
+- `ui/ChatBackdrop.kt`：createImageChatBackdrop 去掉蒙层和预缩放。
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a）。
