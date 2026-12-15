@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -331,9 +332,25 @@ private fun SettingsRow(label: String, value: String, danger: Boolean = false, o
             .padding(horizontal = 6.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, Modifier.weight(1f), color = if (danger) Danger else InkPrimary, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            label,
+            Modifier.weight(1f),
+            color = if (danger) Danger else InkPrimary,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         if (value.isNotBlank()) {
-            Text(value, color = InkSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            // value 用 weight(1f, fill = false)：短值按内容宽，长值（URL）最多占一半，
+            // 否则它会挤得左侧 label 换行（Homeserve / r）。
+            Text(
+                value,
+                Modifier.weight(1f, fill = false),
+                color = InkSecondary,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.width(6.dp))
         }
         Text("›", color = InkSecondary, style = MaterialTheme.typography.titleMedium)

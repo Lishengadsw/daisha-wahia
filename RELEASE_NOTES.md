@@ -1,27 +1,19 @@
-# 黛莎·瓦希娅 v0.18.10
+# 黛莎·瓦希娅 v0.18.11
 
-继续修点击高亮（ripple）的圆角——把所有可点击项的圆角补齐。
+修设置页「Homeserver」行文字被挤换行。
 
 ## 问题
-设置页等处的**行**点击高亮仍是直角矩形：
-- 行只挂 `Modifier.clickable`，没有裁剪 → ripple 是矩形
-- 外层 Card 的 shape 只作用于背景/阴影，**不裁剪子节点绘制的 ripple**
+设置页「服务器」分组的 Homeserver 行，左侧标签被挤成 `Homeserve` / `r` 两行。
+
+## 根因
+`SettingsRow` 里 label 用 `weight(1f)`，但右侧 value（长 URL）**没限制宽度** ——
+它按内容宽占满剩余空间，把 label 压到只剩几个字符的宽度，`Text` 默认换行。
 
 ## 修复
-给所有可点击项加 `clip(RoundedCornerShape(...))`（圆角半径按容器选择）：
-
-| 位置 | 半径 |
-|---|---|
-| 设置行 SettingsRow（我的页/设置页） | 10dp |
-| 主题/字体大小对话框选项行 | 10dp |
-| 我的页「头像」行 | 20dp（跟卡片） |
-| 好友行 / 会话行 / 群行 / 人格登记行 | 10dp |
-| 聊天背景选择项 / emoji 项 | 10dp |
-| 顶栏返回按钮（设置/聊天/资料页） | CircleShape |
-| 移除好友项 | 10dp |
+- label：`maxLines = 1` + `Ellipsis`
+- value：`weight(1f, fill = false)`（短值按内容宽、长值最多占一半）+ `maxLines = 1` + `Ellipsis`
 
 ## 验证
-- 按住「聊天背景」行截图：高亮是**圆角矩形**，贴合行范围 ✓
-- 按住「切换账号」卡片：高亮贴合卡片 20dp 圆角 ✓
+- 设置页截图：`Homeserver` 单行完整，右侧 `https://daisha-matrix…` 单行省略，整行整齐 ✓
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a，约 133 MB）。
