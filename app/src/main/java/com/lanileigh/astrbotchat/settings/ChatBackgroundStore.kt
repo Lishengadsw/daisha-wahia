@@ -6,6 +6,8 @@ import android.content.Context
  * 聊天背景配置。
  *
  * 描述符格式：
+ * - `persona:auto`  自动用对方人格立绘（默认，群聊/陌生人用全家福）
+ * - `persona:<code>` 指定人格立绘（如 persona:p00）
  * - `preset:<key>`   内置风格
  * - `uri:<contentUri>` 相册自定义图片
  *
@@ -37,7 +39,7 @@ class ChatBackgroundStore(context: Context) {
         "room_" + Integer.toHexString(roomId.hashCode())
 
     companion object {
-        const val DEFAULT = "preset:cream"
+        const val DEFAULT = "persona:auto"
         private const val KEY_GLOBAL = "global"
     }
 }

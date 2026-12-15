@@ -68,11 +68,15 @@ fun presetByKey(key: String): ChatBackgroundPreset =
 sealed interface BackgroundDescriptor {
     data class Preset(val preset: ChatBackgroundPreset) : BackgroundDescriptor
     data class Image(val uri: String) : BackgroundDescriptor
+    /** 人格立绘：code 为 null 表示「自动」（由对方 userId 决定）。 */
+    data class Persona(val code: String?) : BackgroundDescriptor
 
     companion object {
         fun parse(value: String): BackgroundDescriptor = when {
             value.startsWith("preset:") -> Preset(presetByKey(value.removePrefix("preset:")))
             value.startsWith("uri:") -> Image(value.removePrefix("uri:"))
+            value.startsWith("persona:") ->
+                Persona(value.removePrefix("persona:").takeIf { it.isNotBlank() && it != "auto" })
             else -> Preset(CHAT_BACKGROUND_PRESETS.first())
         }
     }

@@ -1,6 +1,10 @@
 # 版本记录
 
-## v0.18.16 — 修群列表重复显示 INVITE + timeline paginate 崩溃（当前版本）
+## v0.18.17 — 人格立绘背景（当前版本）
+
+- 10 个人格立绘内置，聊天页按对方 userId 自动匹配立绘铺满；头像更新；全家福兜底群聊。
+
+## v0.18.16 — 修群列表重复显示 INVITE + timeline paginate 崩溃
 
 - groupRooms 加 JOIN 过滤；paginate 迁到 LaunchedEffect(timeline) 防 dispose 后调用。
 

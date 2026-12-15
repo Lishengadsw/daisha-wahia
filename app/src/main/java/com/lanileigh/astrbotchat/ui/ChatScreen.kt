@@ -188,13 +188,18 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
     val density = LocalDensity.current
     var backdrop by remember { mutableStateOf<ChatBackdrop?>(null) }
     var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(backgroundDescriptor, configuration.screenWidthDp, configuration.screenHeightDp) {
+    LaunchedEffect(backgroundDescriptor, configuration.screenWidthDp, configuration.screenHeightDp, roomId) {
         backdrop = withContext(Dispatchers.Default) {
             val w = with(density) { configuration.screenWidthDp.dp.toPx().toInt() }
             val h = with(density) { configuration.screenHeightDp.dp.toPx().toInt() }
             when (val desc = BackgroundDescriptor.parse(backgroundDescriptor)) {
                 is BackgroundDescriptor.Preset -> createPresetChatBackdrop(desc.preset, w, h)
                 is BackgroundDescriptor.Image -> createImageChatBackdrop(context, desc.uri, w, h)
+                is BackgroundDescriptor.Persona -> {
+                    // auto：按对方 userId 取人格 code；群聊/陌生人落全家福
+                    val code = desc.code ?: personaCodeOf(room?.roomSummary()?.directUserId)
+                    createPersonaBackdrop(context, portraitResOf(code), w, h)
+                }
             }
         }
     }
