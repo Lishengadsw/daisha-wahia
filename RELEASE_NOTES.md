@@ -1,34 +1,27 @@
-# 黛莎·瓦希娅 v0.18.13
+# 黛莎·瓦希娅 v0.18.14
 
-修「屏幕刷新率手动切换后没生效」。
+修消息列表再次出现「多个 tester 会话」。
 
-## 问题
-设置里选 60Hz，实际还是 90Hz 高刷。
+## 现象
+荣耀的消息列表里又出现 3 个 tester 会话：1 个有消息（消息已撤回），2 个「还没有消息」。
 
-## 排查（实测数据）
-1. `dumpsys SurfaceFlinger` 显示 `refresh-rate: 90.0 fps`、gfxinfo 帧时间 5–10ms → 确实没降
-2. 设置值 `refresh_rate_mode=60` 正确
-3. 逐项测试「生效时机」：
-   - 运行中改 attributes → 不生效
-   - `recreate()` → 不生效
-   - `finish()+startActivity` → 不生效
-   - `CLEAR_TASK` 重启 → 不生效
-   - **强制杀进程冷启动** → 生效（90→60/60→90 都生效）
-4. 结论：`preferredDisplayModeId` 只在**进程冷启动**时被 WindowManager 读取；
-   同进程换窗口都不重读。AlarmManager 杀进程后拉起也被系统拦截（华为 Android 10）。
+## 根因
+- 不是之前修过的「幽灵邀请 / 空房间」（那些是 SDK 本地残留、服务端没有）。
+- 这次是**服务端真实存在多个同 peer 的 direct 房**：历史上反复邀请/接受累积了 3 个 direct 房，且都带 `directUserId = tester`。
+- `visibleRooms` 只过滤了「无标识 + 无消息」的幽灵房 —— 这 2 个空房有 direct 标记和名字（tester），**没被过滤**，也**没有做同 peer 去重**。
 
 ## 修复
-- 手动选择保存后，**Toast 提示「已选择 60Hz，重启 App 后生效」**
-- 重启 App 冷启动时在窗口创建前应用（`onCreate` 第一行）→ 生效
-- 移除无效的 recreate / AlarmManager 重启逻辑
+1. **显示去重**：`visibleRooms` 按 `directUserId` 分组，同一个 peer 只显示排序后的第一个（置顶 / 最新消息优先）。
+2. **自动清理**：`serverJoined` 后的清理逻辑新增——同 peer 多个 direct 房时，保留有消息/最新消息的那个，其余**没消息的空房自动 `leaveRoom`**，从服务端清掉。
+3. 之前「本地有服务端没有」的幽灵房清理保留不变。
 
-## 限制（Android 10）
-本机（华为 TEL-AN10 / 荣耀 HRY-AL00a）是 Android 10，没有 API 30+ 的
-`Window.setFrameRate` 即时接口，因此手动切换需重启 App 生效；自动模式跟随系统无此限制。
+## 验证（荣耀 HRY-AL00a）
+- 安装新版启动：3 个 tester → **只剩 1 个**（有消息的那个）✓
+- 等 8 秒让清理执行，force-stop 重启：**仍然 1 个**（服务端已清）✓
+- 0 崩溃
 
-## 验证
-- 设 90 → 杀进程启动 → SurfaceFlinger 90fps ✓
-- 设 60 → Toast 提示 → 杀进程启动 → 60fps ✓
-- 再设 90 → 杀进程启动 → 90fps ✓（0 崩溃）
+## 说明
+之前的 v0.12.x 修的是「幽灵邀请/空房」（SDK 本地缓存残留，服务端没有）。
+本次是**同 peer 多个真实 direct 房**，是另一个根因——之前确实没覆盖到，所以会"反复出现"。
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a，约 133 MB）。

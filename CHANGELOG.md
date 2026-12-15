@@ -1,6 +1,10 @@
 # 版本记录
 
-## v0.18.13 — 刷新率手动切换修复（当前版本）
+## v0.18.14 — 修多个 tester 会话复发（当前版本）
+
+- visibleRooms 按 directUserId 去重（同 peer 只显示一个）；同 peer 空重复 direct 房自动 leave。
+
+## v0.18.13 — 刷新率手动切换修复
 
 - preferredDisplayModeId 仅冷启动读取：改为保存 + 提示「重启 App 后生效」，重启后 60/90 实测生效。
 
