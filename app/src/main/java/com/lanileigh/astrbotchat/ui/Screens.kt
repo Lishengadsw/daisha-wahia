@@ -97,12 +97,11 @@ fun ProfileRoute(
             }
             items(profiles, key = { it.id }) { profile ->
                 Card(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            repo.setActiveProfile(profile.id)
-                            onOpenHome(profile.id)
-                        }
+                    onClick = {
+                        repo.setActiveProfile(profile.id)
+                        onOpenHome(profile.id)
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         Modifier.padding(14.dp),

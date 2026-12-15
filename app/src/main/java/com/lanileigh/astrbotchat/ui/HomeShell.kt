@@ -1251,7 +1251,8 @@ private fun MeTab(
         }
 
         Card(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onSwitchAccount),
+            onClick = onSwitchAccount,
+            modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = CreamCard),
             shape = RoundedCornerShape(20.dp)
         ) {
@@ -1262,7 +1263,8 @@ private fun MeTab(
         }
 
         Card(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onSettings),
+            onClick = onSettings,
+            modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = CreamCard),
             shape = RoundedCornerShape(20.dp)
         ) {

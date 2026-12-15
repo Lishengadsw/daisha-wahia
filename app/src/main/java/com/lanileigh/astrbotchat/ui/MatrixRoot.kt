@@ -198,7 +198,7 @@ private fun AuthScreen(
 @Composable
 private fun TabChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.clickable(onClick = onClick),
+        onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = if (selected) MilkTea else CreamCard),
         shape = RoundedCornerShape(14.dp)
     ) {
@@ -476,7 +476,8 @@ fun AccountSwitchSheet(
                 accounts.forEach { acc ->
                     val isCurrent = acc.userId == currentUserId
                     Card(
-                        modifier = Modifier.fillMaxWidth().clickable { if (!isCurrent) onPick(acc) },
+                        onClick = { if (!isCurrent) onPick(acc) },
+                        modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = if (isCurrent) MilkTea else CreamBg
                         ),
