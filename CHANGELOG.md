@@ -1,6 +1,10 @@
 # 版本记录
 
-## v0.18.15 — 底层代码审查与整理（当前版本）
+## v0.18.16 — 修群列表重复显示 INVITE + timeline paginate 崩溃（当前版本）
+
+- groupRooms 加 JOIN 过滤；paginate 迁到 LaunchedEffect(timeline) 防 dispose 后调用。
+
+## v0.18.15 — 底层代码审查与整理
 
 - 抽离 ChatReadState（修 remember key 漏 readUpToMe、去掉 events.size 轮询）与 RoomVisibility。
 

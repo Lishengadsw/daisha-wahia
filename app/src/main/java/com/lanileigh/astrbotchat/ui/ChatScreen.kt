@@ -211,16 +211,21 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
         }
         timeline?.addListener(listener)
         timeline?.start()
-        // 新 join 的房间：本地 membership 更新前 timeline 拉不到内容，
-        // 这里补一次成员加载，帮助 state 尽快就绪（实测 join 后约 10s 才变 JOIN）。
-        scope.launch {
-            runCatching { room?.membershipService()?.loadRoomMembersIfNeeded() }
-            runCatching { timeline?.paginate(Timeline.Direction.BACKWARDS, 40) }
-        }
         onDispose {
             timeline?.removeListener(listener)
             timeline?.dispose()
         }
+    }
+    // 新 join 的房间：本地 membership 更新前 timeline 拉不到内容，
+    // 这里补一次成员加载，帮助 state 尽快就绪（实测 join 后约 10s 才变 JOIN）。
+    //
+    // 必须用 LaunchedEffect(timeline)，不能用 rememberCoroutineScope：
+    // scope 是 ChatScreen 级的，timeline 重建/dispose 后旧协程不会被取消，
+    // paginate 打到已 dispose 的 timeline 会抛
+    // IllegalStateException("You should call start before using timeline") 崩溃。
+    LaunchedEffect(timeline) {
+        runCatching { room?.membershipService()?.loadRoomMembersIfNeeded() }
+        runCatching { timeline?.paginate(Timeline.Direction.BACKWARDS, 40) }
     }
 
     // 进入聊天页、以及每次收到新消息时都标记已读：

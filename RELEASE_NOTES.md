@@ -1,37 +1,30 @@
-# 黛莎·瓦希娅 v0.18.15
+# 黛莎·瓦希娅 v0.18.16
 
-底层代码审查与整理：把聊天/群聊里「打补丁堆出来的逻辑」收拢，不改变行为。
+清理旧群建新群测试时，暴露并修掉两个 bug。
 
-## 审查发现的补丁堆积
+## 1. 群列表把「被邀请中」的群也列出来了（重复显示）
+- 现象：华为建新群邀请 tester3。荣耀在**群聊邀请卡片**看到该群的同时，
+  **群列表**里也多出一条同名群（显示 2 位成员），邀请卡和列表重复。
+- 根因：`GroupsTab` 的 `groupRooms` 只过滤 `isGroupRoom && !dismissed`，
+  **没有过滤 `membership == JOIN`** —— INVITE 状态的群同时被邀请区块和群列表展示。
+- 修复：`groupRooms` 加 `room.membership == Membership.JOIN`，INVITE 只走邀请卡。
 
-### ChatScreen.kt 已读逻辑（77 行、4 层）
-- 三次修复叠加：HTTP 回执（v0.18.2）/ 双重证据（v0.18.6）/ 回执人数
-- 实际 bug：`readLabel` 的 `remember` key **漏了 `readUpToMe`** ——
-  peerReadUpTo 轮询更新后标签不重算（可能一直显旧值）
-- 性能：`LaunchedEffect(lastMineEventId, events.size, roomId)` 让**每次收到任何消息**
-  都重跑 6×1.5s 的 peer read position 轮询
+## 2. Timeline paginate 崩溃（IllegalStateException）
+- 崩溃栈（荣耀）：
+  ```
+  FATAL EXCEPTION: Matrix-DefaultTimeline_Thread
+  java.lang.IllegalStateException: You should call start before using timeline
+      at DefaultTimeline.loadMore(DefaultTimeline.kt:231)
+  ```
+- 根因：`DisposableEffect(timeline)` 里用 `scope.launch`（rememberCoroutineScope 是 ChatScreen 级）
+  做 `loadRoomMembersIfNeeded() + paginate()`。timeline 重建/dispose 后这个协程**不会被取消**，
+  继续对已 dispose 的 timeline 调 paginate。
+- 修复：把这段挪到 `LaunchedEffect(timeline)`，随 timeline 变化自动取消；
+  `DisposableEffect` 只保留 addListener/start + onDispose removeListener/dispose。
 
-### HomeShell.kt 会话可见性（3 层过滤 + 去重 + 2 段清理）
-- 过滤链：JOIN → dismissed → 幽灵房 → 同 peer 去重
-- 清理：幽灵房 leave + 同 peer 空 direct 房 leave
-- 散落在 `RoomListTab` 里，与 UI 状态混在一起
-
-## 重构
-1. 新增 `ui/ChatReadState.kt` — `rememberReadLabel(...)`：
-   - 收拢 read position 轮询 + receipts + 最终标签
-   - **修**：`remember` key 补上 `readUpToMe`（之前漏了）
-   - **修**：轮询只依赖 `lastMineEventId`（去掉 `events.size`），不再每收到消息都重跑
-2. 新增 `ui/RoomVisibility.kt`：
-   - `visibleRoomsOf(rooms, roomPrefs)` — 纯函数（JOIN/未 dismiss/非幽灵/同 peer 去重）
-   - `cleanupRooms(rooms, serverJoined, session)` — 幽灵房 + 同 peer 空房 leave
-3. `ChatScreen.kt`：删掉旧已读块（−77 行），改调 `rememberReadLabel`
-4. `HomeShell.kt`：`RoomListTab` 改调 `visibleRoomsOf` / `cleanupRooms`
-
-## 回归验证（华为 ↔ 荣耀）
-- 启动 0 崩溃；荣耀列表仍是 1 个 tester（去重有效）
-- 荣耀进会话 → 已读；华为发消息 → 未读；荣耀收到后 → 华为「已读」✓
-- 消息收发正常
-
-说明：这是行为等价重构（除两个已修 bug），未改发送/撤回/图片/群聊交互。
+## 测试（旧群清理 → 建新群）
+- 两台退出旧群「私聊测试」「ops-recall-test」→ 群聊页清空
+- 华为建 NewTestGroup1845（邀请 tester3）→ 荣耀邀请卡 → 加入 → 进群 → 华为发 NewGroupMsg-2005 → 荣耀收到
+- 华为建 SecondGroup1905（邀请 tester3）→ 荣耀**只在邀请卡**看到（群列表 1 次都不出现）→ 加入成功
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a，约 133 MB）。

@@ -1032,7 +1032,10 @@ private fun GroupsTab(session: Session, rooms: List<RoomSummary>, avatarStore: A
     // 同步推导：用 SDK 同步字段，显示信任 LiveData，只排除用户主动退出的房
     val groupRooms = remember(rooms, prefsVersion) {
         rooms.filter { room ->
-            isGroupRoom(room) && !roomPrefs.isDismissed(room.roomId)
+            // 只列已加入的群：INVITE 状态由上方「群聊邀请」卡处理。
+            // 不滤 JOIN 会让被邀请的群同时出现在邀请卡和群列表（重复显示）。
+            room.membership == Membership.JOIN &&
+                isGroupRoom(room) && !roomPrefs.isDismissed(room.roomId)
         }
     }
 
