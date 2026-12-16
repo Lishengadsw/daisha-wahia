@@ -1,6 +1,10 @@
 # 版本记录
 
-## v0.18.25 — 修复进入聊天页闪退（timeline paginate 竞态）（当前版本）
+## v0.18.26 — 修复改名后旧会话显示旧名字（当前版本）
+
+- 自己显示名统一以服务端 profile 为权威源（selfDisplayName），SDK 本地缓存只兜底。
+
+## v0.18.25 — 修复进入聊天页闪退（timeline paginate 竞态）
 
 - 去掉多余 paginate（start 已自动加载）；joinTick 按 membership 初始化。
 

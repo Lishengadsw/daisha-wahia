@@ -1176,6 +1176,30 @@ private fun GroupRow(room: RoomSummary, onLongClick: () -> Unit = {}, onClick: (
     }
 }
 
+/**
+ * 自己的显示名：服务端 profile 是唯一权威数据源。
+ *
+ * SDK 的 userService().getUser() 读的是本地用户表，只在 sync 下发 m.room.member
+ * 时才更新；刚注册、几乎没加入房间的账号改了 displayname 后，旧会话会一直显示
+ * 注册时那个名字（实测：改成「阿藜」后旧设备仍显示「lanileigh 🏳️‍⚧️」）。
+ * 这里进页面时主动向服务端拉一次，避免依赖可能滞后的本地缓存。
+ */
+@Composable
+fun selfDisplayName(session: Session): String {
+    val local = remember(session.myUserId) {
+        runCatching { session.userService().getUser(session.myUserId)?.displayName }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: session.myUserId.substringBefore(':').removePrefix("@")
+    }
+    var remote by remember(session.myUserId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(session.myUserId) {
+        remote = runCatching {
+            session.profileService().getDisplayName(session.myUserId).getOrNull()
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+    return remote ?: local
+}
+
 @Composable
 private fun MeTab(
     session: Session,
@@ -1188,10 +1212,7 @@ private fun MeTab(
     onLoggedOut: () -> Unit,
 ) {
     val network by EasyTierController.state.collectAsState()
-    val displayName = remember(session.myUserId) {
-        runCatching { session.userService().getUser(session.myUserId)?.displayName }.getOrNull()
-            ?: session.myUserId.substringBefore(':').removePrefix("@")
-    }
+    val displayName = selfDisplayName(session)
     Column(
         Modifier.fillMaxSize().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)

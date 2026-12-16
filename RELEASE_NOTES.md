@@ -1,13 +1,15 @@
-# 黛莎·瓦希娅 v0.18.25
+# 黛莎·瓦希娅 v0.18.26
 
-修复进入聊天页偶发闪退回桌面（SDK timeline 崩溃）。
+修复：改名后旧会话仍显示旧名字。
 
 ## 根因
-`ChatScreen` 在 `LaunchedEffect(timeline)` 里额外调了 `timeline.paginate(BACKWARDS, 40)`。paginate 在 SDK 自己的 timelineScope 上起协程，不受我们取消控制；而进聊天页时 `joinTick` 从 0→1 会让 timeline 重建并 dispose，旧 paginate 正好走到 `DefaultTimeline.loadMore` 就抛 `IllegalStateException: You should call start before using timeline`（SDK 线程未捕获 → 进程崩溃闪退）。实测 17:50-18:12 进人格私聊时连续崩溃多次。
+服务端 profile 已改为「阿藜」，但 App 的「我的」/设置页/聊天页读的是 Matrix SDK 本地用户表（`userService().getUser()`），它只在 sync 下发 `m.room.member` 时更新；刚注册、几乎没加入房间的账号本地缓存会一直停在注册时的名字（如 `lanileigh 🏳️‍⚧️`）。重新登录（新建 session）才会刷新 → 不是服务端没改。
 
 ## 修复
-- `DefaultTimeline.start()` 内部已 `openAround → loadMore(initialSize=40)` 自动加载初始事件，删掉多余的 `paginate` 调用。
-- `joinTick` 初始值按当前 membership 判定：已是 JOIN 直接为 1，不再每次进聊天页额外交替重建 timeline（少一次 dispose 竞态 + 少一次创建）。
-- 保留 `loadRoomMembersIfNeeded` 帮助新 join 房就绪。
+- 新增 `selfDisplayName(session)`：以服务端 `profileService().getDisplayName()` 为权威数据源，进页面时主动拉一次，SDK 本地值仅作离线兜底。
+- 「我的」页、设置页、聊天页自己的显示名统一走这个入口（数据源头统一，不在 UI 显示点打补丁）。
+
+## 备注
+服务端同时把 conduwuit 默认的 `new_user_displayname_suffix`（` 🏳️‍⚧️`）覆盖为空，新注册账号不再自动带性别/旗帜后缀。
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a）。

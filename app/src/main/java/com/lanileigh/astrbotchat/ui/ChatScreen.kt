@@ -158,11 +158,7 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
     var backgroundDescriptor by remember(roomId) { mutableStateOf(bgStore.resolve(roomId)) }
     var showBackgroundPicker by remember { mutableStateOf(false) }
     val room = remember(roomId) { session.getRoom(roomId) }
-    val myDisplayName = remember(session.myUserId) {
-        runCatching { session.userService().getUser(session.myUserId)?.displayName }.getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?: "我"
-    }
+    val myDisplayName = selfDisplayName(session)
     // 关键：membership 必须进 key。刚 join 的房间在 sync 到达前是 INVITE，
     // 此时 createTimeline 拿不到任何事件；等 sync 把它变成 JOIN 后必须重建 timeline，
     // 否则页面会一直空着（之前就是这个原因导致"加入后进群没消息"）。

@@ -89,10 +89,7 @@ fun SettingsScreen(
     LaunchedEffect(Unit) { refreshCacheSize() }
     val avatarStore = remember { com.lanileigh.astrbotchat.settings.AvatarStore(context) }
     val bgStore = remember { com.lanileigh.astrbotchat.settings.ChatBackgroundStore(context) }
-    val displayName = remember(session.myUserId) {
-        runCatching { session.userService().getUser(session.myUserId)?.displayName }.getOrNull()
-            ?: session.myUserId.substringBefore(':').removePrefix("@")
-    }
+    val displayName = selfDisplayName(session)
 
     Scaffold(
         containerColor = CreamBg,
