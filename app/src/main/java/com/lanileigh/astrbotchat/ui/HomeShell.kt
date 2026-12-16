@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.livedata.observeAsState
 import com.lanileigh.astrbotchat.BuildConfig
 import com.lanileigh.astrbotchat.net.FriendsApi
+import com.lanileigh.astrbotchat.util.displayNameOf
 import com.lanileigh.astrbotchat.net.MatrixRoomApi
 import com.lanileigh.astrbotchat.settings.AvatarStore
 import com.lanileigh.astrbotchat.settings.RoomPrefsStore

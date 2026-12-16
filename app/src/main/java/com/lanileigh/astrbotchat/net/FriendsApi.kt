@@ -1,6 +1,7 @@
 package com.lanileigh.astrbotchat.net
 
 import android.util.Log
+import com.lanileigh.astrbotchat.util.displayNameOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -126,9 +127,12 @@ object FriendsApi {
     private fun parseFriend(o: JSONObject?): Friend? {
         if (o == null) return null
         val uid = o.optString("user_id").takeIf { it.isNotBlank() } ?: return null
+        val rawName = o.optString("name").ifBlank { uid.substringBefore(':').removePrefix("@") }
         return Friend(
             userId = uid,
-            name = o.optString("name").ifBlank { uid.substringBefore(':').removePrefix("@") },
+            // 数据源头统一：人格账号（服务端存 p00/i01）转成设定名，
+            // 保证列表、资料页、头像等所有下游拿到的都是同一个名字
+            name = displayNameOf(rawName),
             since = o.optLong("since", o.optLong("created_at", 0)),
         )
     }
@@ -140,11 +144,12 @@ object FriendsApi {
             val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val uid = if (isIncoming) o.optString("from_user") else o.optString("to_user")
             if (uid.isBlank()) return@mapNotNull null
+            val rawName = o.optString(if (isIncoming) "from_name" else "to_name")
+                .ifBlank { uid.substringBefore(':').removePrefix("@") }
             RequestItem(
                 id = id,
                 userId = uid,
-                name = o.optString(if (isIncoming) "from_name" else "to_name")
-                    .ifBlank { uid.substringBefore(':').removePrefix("@") },
+                name = displayNameOf(rawName),  // 数据源头统一：人格 → 设定名
                 createdAt = o.optLong("created_at", 0),
             )
         }

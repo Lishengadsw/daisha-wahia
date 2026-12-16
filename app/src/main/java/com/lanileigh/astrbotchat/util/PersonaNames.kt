@@ -1,4 +1,4 @@
-package com.lanileigh.astrbotchat.ui
+package com.lanileigh.astrbotchat.util
 
 /**
  * 人格账号的设定名字（与 AstrBot 人格设定 / homeserver displayName 一致）。
@@ -26,7 +26,7 @@ private val PERSONA_DISPLAY_NAMES = mapOf(
  * 输入可能是 Matrix userId（@p00:domain）、账号 ID（p00）或已是显示名。
  * 人格账号 → 设定名；其余保持原来的截取逻辑。
  */
-internal fun displayNameOf(value: String): String {
+fun displayNameOf(value: String): String {
     if (value.isBlank()) return value
     val localpart = value.substringBefore(':').removePrefix("@").lowercase()
     PERSONA_DISPLAY_NAMES[localpart]?.let { return it }
