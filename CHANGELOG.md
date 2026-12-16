@@ -1,6 +1,12 @@
 # 版本记录
 
-## v0.18.27 — 新增两张原画质内置头像（当前版本）
+## v0.18.28 — 修复切换账号头像串号与面板昵称/头像（当前版本）
+
+- `AvatarStore` 按 userId 分 key（旧全局 `self` 一次迁移）；移除账号时清该账号头像。
+- 账号昵称以服务端 profile 为权威源并写回 `AccountStore`；切换账号面板头像改走 `AvatarImage`。
+- `MeTab` 头像 remember key 含 `session.myUserId`，切账号即时生效；双账号交叉设头像 + 连续重启 3 次验证通过。详见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+
+## v0.18.27 — 新增两张原画质内置头像
 
 - 头像菜单可选用内置头像「新形象·男 / 新形象·女」，1024×1024 原始 PNG 打包（未转 webp），APK 155.0MB；「我的头像」与联系人头像设置均可使用。
 - 内置头像与人格素材分开，不参与 `guessAvatarForUser` 按用户名猜头像。

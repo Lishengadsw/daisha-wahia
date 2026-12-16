@@ -324,14 +324,15 @@ fun HomeShell(
         val target = avatarTargetUserId
         AvatarPickerSheet(
             title = if (target == null) "我的头像" else "设置 ${usernameOf(target)} 的头像",
-            current = if (target == null) avatarStore.self() else avatarStore.contact(target),
+            current = if (target == null) avatarStore.self(session.myUserId) else avatarStore.contact(target),
             onDismiss = { showAvatarPicker = false },
             onApplied = { desc ->
-                if (target == null) avatarStore.setSelf(desc) else avatarStore.setContact(target!!, desc)
+                if (target == null) avatarStore.setSelf(session.myUserId, desc)
+                else avatarStore.setContact(target!!, desc)
                 avatarVersion++
             },
             onCleared = {
-                if (target == null) avatarStore.setSelf(AvatarStore.DEFAULT_SELF)
+                if (target == null) avatarStore.clearSelf(session.myUserId)
                 else avatarStore.clearContact(target!!)
                 avatarVersion++
             }
@@ -1213,9 +1214,9 @@ private fun MeTab(
 ) {
     val network by EasyTierController.state.collectAsState()
     val displayName = selfDisplayName(session)
-    // tab 内容包在 AnimatedContent 里，内部 composition 会被缓存；头像版本号必须在这里
-    // 显式进入 key，否则选完头像后「我的」页不会即时刷新（要切一次 tab 才出现）。
-    val selfAvatar = remember(avatarVersion) { avatarStore.self() }
+    // tab 内容包在 AnimatedContent 里，内部 composition 会被缓存；头像版本号与当前账号
+    // 都要显式进 key，否则选完头像不即时刷新、切换账号后还会串成上一个账号的头像。
+    val selfAvatar = remember(avatarVersion, session.myUserId) { avatarStore.self(session.myUserId) }
     Column(
         Modifier.fillMaxSize().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)

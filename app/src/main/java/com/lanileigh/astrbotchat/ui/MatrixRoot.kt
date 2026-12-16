@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import com.lanileigh.astrbotchat.easytier.EasyTierState
 import com.lanileigh.astrbotchat.easytier.EasyTierStore
 import com.lanileigh.astrbotchat.net.AuthApi
 import com.lanileigh.astrbotchat.settings.AccountStore
+import com.lanileigh.astrbotchat.settings.AvatarStore
 import com.lanileigh.astrbotchat.settings.SavedAccount
 import org.matrix.android.sdk.api.auth.data.Credentials
 import org.matrix.android.sdk.api.auth.data.HomeServerConnectionConfig
@@ -66,9 +68,14 @@ const val DEFAULT_AUTH_BASE = "https://daisha-auth.duckdns.org"
 fun MatrixRoot() {
     val context = LocalContext.current
     val accountStore = remember { AccountStore(context) }
+    val avatarStore = remember { AvatarStore(context) }
     var session by remember { mutableStateOf(MatrixHolder.session) }
     var showAccounts by remember { mutableStateOf(false) }
+    var accountsVersion by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
+
+    // 同步迁移旧版全局头像到当前账号，保证首帧就读到正确的 per-account key。
+    session?.let { avatarStore.migrateLegacySelf(it.myUserId) }
 
     if (session == null) {
         AuthScreen(accountStore = accountStore, onLoggedIn = { logged ->
@@ -89,9 +96,20 @@ fun MatrixRoot() {
     }
 
     if (showAccounts && session != null) {
+        val accounts = remember(accountsVersion) { accountStore.all() }
         AccountSwitchSheet(
             currentUserId = session!!.myUserId,
-            accounts = accountStore.all(),
+            accounts = accounts,
+            session = session!!,
+            avatarStore = avatarStore,
+            onNameResolved = { userId, name ->
+                val acc = accountStore.get(userId)
+                // 昵称写回账号存储：服务端 profile 是权威源，避免快照过期
+                if (acc != null && acc.displayName != name) {
+                    accountStore.save(acc.copy(displayName = name))
+                    accountsVersion++
+                }
+            },
             onDismiss = { showAccounts = false },
             onPick = { target ->
                 showAccounts = false
@@ -104,7 +122,9 @@ fun MatrixRoot() {
             },
             onRemove = { userId ->
                 accountStore.remove(userId)
+                avatarStore.clearAccount(userId)
                 // 刷新列表：用版本号触发重组
+                accountsVersion++
                 showAccounts = false
                 showAccounts = true
             }
@@ -457,10 +477,22 @@ fun NetworkDialog(store: EasyTierStore, onDismiss: () -> Unit) {
 fun AccountSwitchSheet(
     currentUserId: String,
     accounts: List<SavedAccount>,
+    session: Session,
+    avatarStore: AvatarStore,
+    onNameResolved: (String, String) -> Unit,
     onDismiss: () -> Unit,
     onPick: (SavedAccount) -> Unit,
     onRemove: (String) -> Unit,
 ) {
+    // 昵称不用登录时的快照：每个账号进列表时从服务端 profile 拉权威值并写回账号存储。
+    LaunchedEffect(accounts) {
+        accounts.forEach { acc ->
+            val remote = runCatching {
+                session.profileService().getDisplayName(acc.userId).getOrNull()
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            if (remote != null && remote != acc.displayName) onNameResolved(acc.userId, remote)
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.BottomCenter) {
         Card(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -484,15 +516,14 @@ fun AccountSwitchSheet(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier.size(36.dp).background(Caramel, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    acc.userId.substringBefore(':').removePrefix("@").take(1).uppercase(),
-                                    color = Color.White, fontWeight = FontWeight.Bold
-                                )
-                            }
+                            AvatarImage(
+                                name = acc.displayName
+                                    ?: acc.userId.substringBefore(':').removePrefix("@"),
+                                seed = acc.userId,
+                                descriptor = avatarStore.self(acc.userId),
+                                size = 36.dp,
+                                isSelf = true,
+                            )
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(

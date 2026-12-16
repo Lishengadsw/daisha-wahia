@@ -1,65 +1,48 @@
-# 黛莎·瓦希娅 v0.18.27 更新说明
+# 黛莎·瓦希娅 v0.18.28 更新说明
 
-**版本**：v0.18.27（versionCode 76）｜**上一版**：v0.18.26（75）
-**平台**：Android / arm64-v8a｜**签名**：debug｜**日期**：2026-12-16
-**一句话**：新增两张原画质内置头像，头像菜单可以直接挑；顺带修好「选完头像不即时刷新」。
+**版本**：v0.18.28（versionCode 77）｜**上一版**：v0.18.27（76）
+**一句话**：修复切换账号后头像串成上一个账号、以及切换账号面板的头像与昵称不对。
 
----
+## 一、根因（三处都在数据源头）
 
-## 一、新增：两张内置头像
-
-按现有黛莎系列画风（日系水彩 + 彩铅手绘、暖米色纯背景、1:1 1024×1024 头像特写）新生成两个全新人物，与已有 10 个人物均不重复：
-
-| 菜单名 | 形象 |
+| 问题 | 原因 |
 |---|---|
-| 新形象·男 | 暖栗色微卷短发、琥珀色眼睛、鼻梁淡雀斑、白衬衫 + 米色针织背心，浅笑 |
-| 新形象·女 | 灰蓝色齐肩波波头、灰绿色眼睛、米色针织开衫 + 浅蓝衬衫，安静腼腆 |
+| 切换账号后头像还是阿藜的 | `AvatarStore.self()` 用全局唯一 key `self` 存自己头像，不区分账号 |
+| 切换账号面板昵称不对（显示 `lanileigh`） | `SavedAccount.displayName` 从登录到保存都没写入过，一直是 null，面板回退显示用户 ID localpart |
+| 切换账号面板头像不对（固定大写字母圆块） | 面板里写死 `Box` + 用户 ID 首字母，完全没走 `AvatarImage` / 头像配置 |
 
-- **原画质打包**：两张以 1024×1024 原始 PNG 直接进 `res/drawable-nodpi`，未转 webp、未二次压缩（`avatar_new_m.png` 1.5MB、`avatar_new_f.png` 1.7MB）。APK 由 151.2MB → 155.0MB。
-- **头像菜单改造**：原来只有「从相册选择图片 / 恢复默认」，现在多了内置头像网格，当前选中的会描边高亮，已有配置在进入菜单时正确回显。「我的头像」和联系人头像设置两个入口都能用。
-- **不影响人格素材**：新增 `USER_AVATAR_PRESETS` 与 10 张人格头像分开；`guessAvatarForUser()` 按用户名猜头像时排除这两张，避免「用户名碰巧命中新头像」这种误判。
+## 二、修复
 
-## 二、修复：选完头像不即时刷新
+- **头像配置按账号隔离**：`AvatarStore` 改为 `self_<userId>` 分 key，提供 `self(userId)` / `setSelf(userId, ...)` / `clearSelf(userId)` / `clearAccount(userId)`；升级时把旧全局 `self` 一次性迁移到当时登录的账号并删除旧 key。
+- **昵称以服务端 profile 为权威源**：打开切换账号面板时按账号批量拉 `profileService().getDisplayName()`，与快照不同就写回 `AccountStore`（持久化），列表随即刷新；不依赖登录时的快照。
+- **面板头像走统一入口**：改用 `AvatarImage` + 该账号自己的 descriptor，未设置时按昵称首字显示默认头像。
+- **管头又管尾**：`MeTab` 的头像 `remember` key 同时含 `avatarVersion` 与 `session.myUserId`（选完即时刷新 + 切账号即时切换）；移除账号时一并清掉该账号头像配置，不留失效数据。
 
-- **现象**：在头像菜单点「确定」后，「我的」页头像不变，要切一次 tab 才出现（典型管头不顾尾）。
-- **原因**：tab 内容包在 `AnimatedContent` 内，内部 composition 被缓存；外层的 `avatarVersion++` 没有传导到「我的」页读取的 `avatarStore.self()`。
-- **修法**：`MeTab` 里把版本号显式放进 key —— `remember(avatarVersion) { avatarStore.self() }`，descriptor 用它。
-- 同时修了空选时「确定」按钮亮着可点的问题（`enabled = !selected.isNullOrBlank()`），以及相册按钮文案只在选了 uri 图片时才显示「已选图片 · 点此更换」。
+## 三、验证结果
 
-## 三、怎么用
-
-「我的」页 → 点右侧「头像」→ 点内置头像（或从相册选图）→「确定」；想换回默认点「恢复默认」。联系人头像同理，在联系人资料页设置。
-
-## 四、验证结果
-
-真机（荣耀 X10 / 9WDGK21B25000133，账号 lanileigh → 显示名「阿藜」）：
+真机荣耀 X10（两个账号：lanileigh → 阿藜、tester）：
 
 | 检查项 | 结果 |
 |---|---|
-| 内置头像网格显示 / 选中高亮 / 当前值回显 | 通过 |
-| 男 → 女 → 恢复默认 → 男，全部当场生效（不切 tab） | 通过 |
-| 「确定」在未选时禁用 | 通过 |
-| 头像配置持久化（`preset:new_m`），重启 App 后保持 | 通过 |
+| 切换账号面板：阿藜 + 男头像、tester + 服务端真实昵称与头像 | 通过 |
+| 切到 tester 后「我的」页不再显示阿藜的男头像 | 通过 |
+| 切回阿藜恢复男头像 + 「阿藜」 | 通过 |
+| 给 tester 设女头像后两账号互不干扰（面板两张图各归各） | 通过 |
+| 头像配置持久化（两个 `self_*` key）、连续重启 3 次均保持 | 通过 |
 | 崩溃 / FATAL 日志 | 0 |
 
-两台测试设备（荣耀 HRY-AL00a、荣耀 X10）均已安装 0.18.27；当前 X10 上使用的是「新形象·男」。
-
-## 五、改动文件
+## 四、改动文件
 
 ```
-app/build.gradle.kts                 versionCode 76 / versionName 0.18.27
-ui/AvatarCatalog.kt                  新增 new_m / new_f + USER_AVATAR_PRESETS
-ui/AvatarPicker.kt                   内置头像网格、选中回显与高亮、确定按钮状态
-ui/HomeShell.kt                      selfAvatar 绑定 avatarVersion（即时刷新）
-res/drawable-nodpi/avatar_new_m.png  原画质男头像
-res/drawable-nodpi/avatar_new_f.png  原画质女头像
-README.md / CHANGELOG.md / RELEASE_NOTES.md
+settings/AvatarStore.kt   按账号分 key + 旧版迁移 + 移除账号清理
+ui/HomeShell.kt            头像读写带 userId；selfAvatar 的 remember key 加 myUserId
+ui/MatrixRoot.kt           账号昵称从服务端刷新并写回；AccountSwitchSheet 头像走 AvatarImage；onRemove 清理
+app/build.gradle.kts / README.md / CHANGELOG.md / RELEASE_NOTES.md
 ```
 
-## 六、获取与回滚
+## 五、获取与回滚
 
-- 下载：<https://github.com/Lishengadsw/daisha-wahia/releases/tag/v0.18.27>（`daisha-wahia.apk`，155.0MB）
-- 安装：`adb push` + `pm install -r -d -t`（不要带 `-g`）
-- 回滚：旧版 Release 与 APK 附件全部保留，直接下载上一版覆盖安装即可。
+- 下载：<https://github.com/Lishengadsw/daisha-wahia/releases/tag/v0.18.28>（`daisha-wahia.apk`）
+- 安装：`adb push` + `pm install -r -d -t`（不要带 `-g`）；旧版 Release 与 APK 全部保留，可随时回滚。
 
-> 说明：v0.18.26 的「改名后旧会话显示旧名字」修复、以及服务端把 conduwuit 默认 `new_user_displayname_suffix`（` 🏳️‍⚧️`）覆盖为空的改动，都不属于本版代码变更，但已在本版实机环境中生效。
+> 备注：面板里 tester 显示的 `tester 🏳️‍⚧️` 是该账号在服务端 profile 里的**真实显示名**（旧账号，注册时由 conduwuit 默认后缀生成）；App 现在如实显示权威值，未在 UI 层做去符号处理。新注册账号已不再带该后缀。
