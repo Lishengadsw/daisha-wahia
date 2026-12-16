@@ -10,7 +10,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -134,17 +140,26 @@ fun AvatarImage(
             )
         }
         is AvatarDescriptor.Image -> {
-            // 头像只需 ~2x 显示尺寸，采样解码避免大图撑爆 Java heap
-            // 头像在列表里数量多、滚动频繁，缓存必须是进程级的：
-            // 挂在 item 的 remember 上，列表回收后会反复解码同一张图。
-            val bitmap = remember(desc.uri, size) {
-                AvatarBitmapCache.get(desc.uri, size.value.toInt())
-                    ?: ImageDecode.fromUri(context, Uri.parse(desc.uri), (size.value * 2).toInt().coerceAtLeast(96))
-                        ?.also { AvatarBitmapCache.put(desc.uri, size.value.toInt(), it) }
+            // 头像只需 ~2x 显示尺寸，采样解码避免大图撑爆 Java heap。
+            // 进程级位图缓存 + IO 后台解码：旧实现在 remember 里主线程同步解码，
+            // 列表滚动回收后反复解码 → 掉帧。
+            val sizeDp = size.value.toInt()
+            var bitmap by remember(desc.uri, sizeDp) {
+                mutableStateOf(AvatarBitmapCache.get(desc.uri, sizeDp))
             }
-            if (bitmap != null) {
+            LaunchedEffect(desc.uri, sizeDp) {
+                if (bitmap != null) return@LaunchedEffect
+                val bmp = withContext(Dispatchers.IO) {
+                    AvatarBitmapCache.get(desc.uri, sizeDp)
+                        ?: ImageDecode.fromUri(context, Uri.parse(desc.uri), (size.value * 2).toInt().coerceAtLeast(96))
+                            ?.also { AvatarBitmapCache.put(desc.uri, sizeDp, it) }
+                }
+                if (bmp != null) bitmap = bmp
+            }
+            val shown = bitmap
+            if (shown != null) {
                 Image(
-                    bitmap = bitmap,
+                    bitmap = shown,
                     contentDescription = name,
                     modifier = modifier.size(size).clip(CircleShape),
                     contentScale = ContentScale.Crop

@@ -186,10 +186,16 @@ fun EmojiPanel(
                         val file = custom[i]
                         var confirmDelete by remember(file.absolutePath) { mutableStateOf(false) }
                         Box(Modifier.height(72.dp)) {
-                            // 自定义表情格子高 72dp，按 2 倍解码足够清晰
-                            val bmp = remember(file.absolutePath, file.lastModified()) {
-                                ImageDecode.fromFile(file.absolutePath, 160)
+                            // 自定义表情格子高 72dp，按 2 倍解码足够清晰。
+                            // 放 IO 后台解码（旧实现在 remember 里主线程同步解码，滚动会卡）
+                            val bmpState = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+                                initialValue = null, file.absolutePath, file.lastModified()
+                            ) {
+                                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    ImageDecode.fromFile(file.absolutePath, 160)
+                                }
                             }
+                            val bmp = bmpState.value
                             if (bmp != null) {
                                 Image(
                                     bmp, contentDescription = null,

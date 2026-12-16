@@ -39,25 +39,33 @@ fun MatrixAvatar(
     size: Dp = 44.dp,
     modifier: Modifier = Modifier,
 ) {
-    var avatarFile by remember(userId) { mutableStateOf<File?>(AvatarCache.memory[userId]) }
-
-    LaunchedEffect(userId) {
-        // 内存缓存命中就不再走 SDK 查询（列表里每个头像都会进组合，重复查询很贵）
-        AvatarCache.memory[userId]?.let { avatarFile = it; return@LaunchedEffect }
-        avatarFile = withContext(Dispatchers.IO) {
-            AvatarCache.load(session, userId)
-        }?.also { AvatarCache.memory[userId] = it }
-    }
-
     // 采样解码：头像只需 2 倍显示尺寸
     val reqPx = (size.value * 2).toInt().coerceAtLeast(96)
-    val bitmap = remember(avatarFile, reqPx) {
-        avatarFile?.let { ImageDecode.fromFile(it.absolutePath, reqPx) }
+    // 进程级位图缓存：列表滚动回收后重新组合直接命中，不重复解码。
+    // 旧实现把 ImageDecode 放在 remember 里同步跑 → 主线程解码, 滚动卡顿主因。
+    var bitmap by remember(userId, reqPx) { mutableStateOf(MatrixAvatarBitmapCache.get(userId, reqPx)) }
+    var avatarFile by remember(userId) { mutableStateOf<File?>(AvatarCache.memory[userId]) }
+
+    LaunchedEffect(userId, reqPx) {
+        if (bitmap != null) return@LaunchedEffect
+        val file = avatarFile ?: withContext(Dispatchers.IO) {
+            // 文件缓存命中就不再走 SDK 查询（列表里每个头像都会进组合，重复查询很贵）
+            AvatarCache.memory[userId] ?: AvatarCache.load(session, userId)?.also { AvatarCache.memory[userId] = it }
+        }
+        if (file == null) return@LaunchedEffect
+        if (avatarFile == null) avatarFile = file
+        val bmp = withContext(Dispatchers.IO) {
+            MatrixAvatarBitmapCache.get(userId, reqPx) ?: ImageDecode.fromFile(file.absolutePath, reqPx)?.also {
+                MatrixAvatarBitmapCache.put(userId, reqPx, it)
+            }
+        }
+        if (bmp != null) bitmap = bmp
     }
 
-    if (bitmap != null) {
+    val shown = bitmap
+    if (shown != null) {
         Image(
-            bitmap = bitmap,
+            bitmap = shown,
             contentDescription = name,
             modifier = modifier.size(size).clip(CircleShape),
             contentScale = ContentScale.Crop
@@ -80,9 +88,22 @@ fun MatrixAvatar(
     }
 }
 
+/** 头像位图的进程级 LRU 缓存：key = userId + 采样尺寸。 */
+private object MatrixAvatarBitmapCache {
+    private val lru = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(64)
+
+    private fun key(userId: String, reqPx: Int) = "$userId|$reqPx"
+
+    fun get(userId: String, reqPx: Int): androidx.compose.ui.graphics.ImageBitmap? = lru.get(key(userId, reqPx))
+
+    fun put(userId: String, reqPx: Int, bitmap: androidx.compose.ui.graphics.ImageBitmap) {
+        lru.put(key(userId, reqPx), bitmap)
+    }
+}
+
 /** 头像文件内存缓存 + 磁盘命中判断，避免反复查 SDK/重复下载。 */
 private object AvatarCache {
-    val memory = mutableMapOf<String, File>()
+    val memory: MutableMap<String, File> = java.util.concurrent.ConcurrentHashMap()
 
     suspend fun load(session: Session, userId: String): File? = runCatching {
         val fileName = "avatar_${userId.hashCode()}"

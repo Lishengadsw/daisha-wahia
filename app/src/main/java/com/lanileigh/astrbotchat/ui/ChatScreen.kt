@@ -391,10 +391,13 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
             ) {
                 items(pendingImages) { uri ->
                     Box(Modifier.size(88.dp)) {
-                        // 待发缩略图 88dp，采样解码
-                        val bmp = remember(uri) {
-                            ImageDecode.fromUri(context, uri, 200)
+                        // 待发缩略图 88dp，采样解码（IO 后台解码，不阻塞主线程）
+                        val bmpState = androidx.compose.runtime.produceState<ImageBitmap?>(
+                            initialValue = null, uri
+                        ) {
+                            value = withContext(Dispatchers.IO) { ImageDecode.fromUri(context, uri, 200) }
                         }
+                        val bmp = bmpState.value
                         if (bmp != null) {
                             Image(bmp, contentDescription = null,
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)),
