@@ -169,8 +169,17 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
     // roomSummary() 是快照，Compose 不会因为它变化而重组；
     // 刚 join 的房间要等 sync 把它从 INVITE 改成 JOIN，这里轮询等待，
     // 状态一变就递增 tick 触发 timeline 重建。
-    var joinTick by remember(roomId) { androidx.compose.runtime.mutableIntStateOf(0) }
+    // 已经是 JOIN 的房间初始就置 1，避免进聊天页时先建一个 joinTick=0 的 timeline 又立刻
+    // 被重建 dispose（每次进入聊天页多建一次 + dispose 竞态）。
+    var joinTick by remember(roomId) {
+        androidx.compose.runtime.mutableIntStateOf(
+            if (runCatching { room?.roomSummary()?.membership }.getOrNull() ==
+                org.matrix.android.sdk.api.session.room.model.Membership.INVITE
+            ) 0 else 1
+        )
+    }
     LaunchedEffect(roomId) {
+        if (joinTick == 1) return@LaunchedEffect
         repeat(20) {
             val m = runCatching { room?.roomSummary()?.membership }.getOrNull()
             if (m != null && m != org.matrix.android.sdk.api.session.room.model.Membership.INVITE) {
@@ -227,13 +236,13 @@ fun ChatScreen(session: Session, roomId: String, title: String, isGroup: Boolean
     // 新 join 的房间：本地 membership 更新前 timeline 拉不到内容，
     // 这里补一次成员加载，帮助 state 尽快就绪（实测 join 后约 10s 才变 JOIN）。
     //
-    // 必须用 LaunchedEffect(timeline)，不能用 rememberCoroutineScope：
-    // scope 是 ChatScreen 级的，timeline 重建/dispose 后旧协程不会被取消，
-    // paginate 打到已 dispose 的 timeline 会抛
-    // IllegalStateException("You should call start before using timeline") 崩溃。
+    // 注意：不要额外调 timeline.paginate()。DefaultTimeline.start() 内部已
+    // openAround → loadMore(initialSize=40) 自动加载初始事件；而 paginate 在 SDK 的
+    // timelineScope 上自起协程，不受我们取消控制，timeline 被 dispose（重建）后
+    // 它正好走到 loadMore 会抛 IllegalStateException("You should call start before
+    // using timeline") 崩溃（2026-12-16 实测：进私聊闪退回桌面）。
     LaunchedEffect(timeline) {
         runCatching { room?.membershipService()?.loadRoomMembersIfNeeded() }
-        runCatching { timeline?.paginate(Timeline.Direction.BACKWARDS, 40) }
     }
 
     // 进入聊天页、以及每次收到新消息时都标记已读：

@@ -1,17 +1,13 @@
-# 黛莎·瓦希娅 v0.18.23
+# 黛莎·瓦希娅 v0.18.25
 
-性能优化：消除主线程图片解码导致的列表滚动卡顿。
+修复进入聊天页偶发闪退回桌面（SDK timeline 崩溃）。
+
+## 根因
+`ChatScreen` 在 `LaunchedEffect(timeline)` 里额外调了 `timeline.paginate(BACKWARDS, 40)`。paginate 在 SDK 自己的 timelineScope 上起协程，不受我们取消控制；而进聊天页时 `joinTick` 从 0→1 会让 timeline 重建并 dispose，旧 paginate 正好走到 `DefaultTimeline.loadMore` 就抛 `IllegalStateException: You should call start before using timeline`（SDK 线程未捕获 → 进程崩溃闪退）。实测 17:50-18:12 进人格私聊时连续崩溃多次。
 
 ## 修复
-- **卡顿根因**：头像/表情/缩略图在 `remember` 里主线程同步解码，列表滚动回收再回来就重新解码。
-- 改 `MatrixAvatar`（联系人/聊天页）：进程级位图 LRU 缓存 + IO 后台解码；文件缓存改 ConcurrentHashMap。
-- 改 `AvatarImage`（本地相册头像）、`EmojiPanel` 自定义表情、`ChatScreen` 待发缩略图：同样后台解码。
-- 首次解码后缓存命中直接显示，不再重复解码。
-
-## 实测（荣耀 HRY-AL00a，gfxinfo）
-- 联系人列表滚动 Janky：45.95% → 5.18%（热缓存），90th 57ms → 11ms
-- 消息列表滚动 Janky：2.31%
-- 聊天页滚动 Janky：5.67%
-- 冷启动 Janky：15.57% → 6.42%
+- `DefaultTimeline.start()` 内部已 `openAround → loadMore(initialSize=40)` 自动加载初始事件，删掉多余的 `paginate` 调用。
+- `joinTick` 初始值按当前 membership 判定：已是 JOIN 直接为 1，不再每次进聊天页额外交替重建 timeline（少一次 dispose 竞态 + 少一次创建）。
+- 保留 `loadRoomMembersIfNeeded` 帮助新 join 房就绪。
 
 构建产物：`daisha-wahia.apk`（debug 签名，arm64-v8a）。

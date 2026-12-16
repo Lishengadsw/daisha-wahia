@@ -437,21 +437,16 @@ private fun RoomListTab(
     val roomPrefs = remember { RoomPrefsStore(context) }
     var prefsVersion by remember { mutableStateOf(0) }
     var menuRoom by remember { mutableStateOf<RoomSummary?>(null) }
-    // 服务端真实加入的房间（null=尚未校验）。SDK 本地会残留已 leave 的空房间，
-    // 用服务端 joined_rooms 作为权威数据源过滤，避免幽灵空房间。
+    // 服务端 joined_rooms 是权威数据源（只用于清理，不用于过滤显示）。
+    // 必须每次「房间成员状态」变化都重新拉取再比对：旧实现只在 token 变化时拉一次
+    // 启动快照，之后新建/新加入的房间不在快照里，会被 cleanupRooms 误判成幽灵房
+    // leaveRoom（实测：新建人格私聊 3 秒后被 App 自己退掉）。
     val token = session.sessionParams.credentials.accessToken
     val homeserver = session.sessionParams.homeServerUrl ?: ""
-    // 服务端真实房间列表（只用于清理，不用于过滤显示）
-    var serverJoined by remember { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(token) {
+    val roomMembershipSig = rooms.map { it.roomId to it.membership }
+    LaunchedEffect(token, roomMembershipSig) {
         val server = MatrixRoomApi.fetchJoinedRooms(homeserver, token) ?: return@LaunchedEffect
         roomPrefs.joinedRoomsCache = server
-        serverJoined = server
-    }
-    // 清理幽灵房：依赖 rooms，保证房间列表加载后再比对（之前只依赖 token，
-    // 在 rooms 还是空列表时跑完，什么都没清掉——这是之前的 bug）。
-    LaunchedEffect(serverJoined, rooms.size) {
-        val server = serverJoined ?: return@LaunchedEffect
         cleanupRooms(rooms, server, session)
     }
     // 消息列表只显示已加入的房间。Matrix 房间邀请不作为消息展示——
