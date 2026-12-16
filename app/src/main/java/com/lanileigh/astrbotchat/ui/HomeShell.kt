@@ -419,9 +419,8 @@ private fun roomTitle(room: RoomSummary): String {
     return room.name.takeIf { it.isNotBlank() } ?: room.roomId
 }
 
-/** 私聊标题用 Matrix 用户名（@ 之前、: 之前的部分），不用带 emoji 的显示名。 */
-private fun usernameOf(value: String): String =
-    value.substringBefore(':').removePrefix("@").ifBlank { value }
+/** 人格账号显示设定名；其余用 Matrix 用户名（@ 之前、: 之前），不用带 emoji 的显示名。 */
+private fun usernameOf(value: String): String = displayNameOf(value)
 
 @Composable
 private fun RoomListTab(
