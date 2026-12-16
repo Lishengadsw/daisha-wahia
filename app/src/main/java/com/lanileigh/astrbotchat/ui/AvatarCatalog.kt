@@ -19,7 +19,14 @@ val AVATAR_PRESETS = listOf(
     AvatarPreset("p09", "瑟琳", R.drawable.avatar_p09),
     AvatarPreset("i01", "塔克", R.drawable.avatar_i01),
     AvatarPreset("i02", "罗林", R.drawable.avatar_i02),
+    // 用户可选的内置头像（原画质 PNG，未转 webp 压缩）。与人格素材分开：
+    // 这两张是给账号自己/联系人挑的，不参与按用户名猜人格头像。
+    AvatarPreset("new_m", "新形象·男", R.drawable.avatar_new_m),
+    AvatarPreset("new_f", "新形象·女", R.drawable.avatar_new_f),
 )
+
+/** 用户头像菜单里供选择的内置头像（不含人格素材）。 */
+val USER_AVATAR_PRESETS = listOf("new_m", "new_f").mapNotNull(::avatarPreset)
 
 fun avatarPreset(key: String): AvatarPreset? =
     AVATAR_PRESETS.firstOrNull { it.key == key }
@@ -42,6 +49,7 @@ sealed interface AvatarDescriptor {
 /** 按 Matrix 用户名猜一个人格头像；只作为联系人没单独设置时的兜底。 */
 fun guessAvatarForUser(userId: String): String? {
     val local = userId.substringBefore(':').removePrefix("@").lowercase()
-    val hit = AVATAR_PRESETS.firstOrNull { local == it.key || local.startsWith(it.key + "_") }
+    val hit = (AVATAR_PRESETS - USER_AVATAR_PRESETS.toSet())
+        .firstOrNull { local == it.key || local.startsWith(it.key + "_") }
     return hit?.let { "preset:${it.key}" }
 }

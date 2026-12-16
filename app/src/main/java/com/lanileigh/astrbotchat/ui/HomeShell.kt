@@ -1213,6 +1213,9 @@ private fun MeTab(
 ) {
     val network by EasyTierController.state.collectAsState()
     val displayName = selfDisplayName(session)
+    // tab 内容包在 AnimatedContent 里，内部 composition 会被缓存；头像版本号必须在这里
+    // 显式进入 key，否则选完头像后「我的」页不会即时刷新（要切一次 tab 才出现）。
+    val selfAvatar = remember(avatarVersion) { avatarStore.self() }
     Column(
         Modifier.fillMaxSize().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1229,9 +1232,9 @@ private fun MeTab(
                 AvatarImage(
                     name = displayName,
                     seed = session.myUserId,
-                    size = 52.dp,
-                    descriptor = avatarStore.self(),
-                    isSelf = true
+                size = 52.dp,
+                descriptor = selfAvatar,
+                isSelf = true
                 )
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
