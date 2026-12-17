@@ -77,6 +77,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.lanileigh.astrbotchat.settings.AvatarStore
 import com.lanileigh.astrbotchat.settings.ChatBackgroundStore
 import kotlinx.coroutines.Dispatchers
@@ -897,6 +899,8 @@ private fun ImageBubble(session: Session, content: Map<String, Any?>?) {
     var bitmap by remember(url) { mutableStateOf(url?.let { ChatImageCache.get(it) }) }
     var loading by remember(url) { mutableStateOf(false) }
     var failed by remember(url) { mutableStateOf(false) }
+    // 点击图片全屏放大；点任意处/返回键关闭。
+    var zoomed by remember(url) { mutableStateOf(false) }
 
     LaunchedEffect(url) {
         val existing = bitmap
@@ -924,7 +928,45 @@ private fun ImageBubble(session: Session, content: Map<String, Any?>?) {
 
     val shown = bitmap
     when {
-        shown != null -> Image(shown, contentDescription = name, modifier = Modifier.widthIn(max = 240.dp), contentScale = ContentScale.Fit)
+        shown != null -> {
+            // 图片跟气泡一样裁圆角，阴影/按压涟漪贴着圆角走，不再露出方角。
+            Image(
+                shown,
+                contentDescription = name,
+                modifier = Modifier
+                    .widthIn(max = 240.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { zoomed = true },
+                contentScale = ContentScale.Fit
+            )
+            if (zoomed) {
+                Dialog(
+                    onDismissRequest = { zoomed = false },
+                    properties = DialogProperties(
+                        dismissOnBackPress = true,
+                        dismissOnClickOutside = true,
+                        usePlatformDefaultWidth = false,
+                    )
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color(0xCC000000))
+                            .clickable { zoomed = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            shown,
+                            contentDescription = name,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { zoomed = false },
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+            }
+        }
         loading -> Box(Modifier.size(120.dp).background(CreamSoft), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }

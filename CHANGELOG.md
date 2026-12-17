@@ -1,6 +1,10 @@
 # 版本记录
 
-## v0.18.28 — 修复切换账号头像串号与面板昵称/头像（当前版本）
+## v0.18.29 — 聊天图片可点击全屏放大、圆角贴合气泡（当前版本）
+
+- `ImageBubble` 加圆角裁剪与点击放大（全屏 Dialog，点任意处/返回关闭）。详见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+
+## v0.18.28 — 修复切换账号头像串号与面板昵称/头像
 
 - `AvatarStore` 按 userId 分 key（旧全局 `self` 一次迁移）；移除账号时清该账号头像。
 - 账号昵称以服务端 profile 为权威源并写回 `AccountStore`；切换账号面板头像改走 `AvatarImage`。
