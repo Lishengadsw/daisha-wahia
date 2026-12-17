@@ -2,11 +2,11 @@
 
 独立的 AI 角色聊天 Android 客户端。多个人格以**真实 Matrix 账号**共存——每个人格都有自己的身份、账号和记忆，彼此不知道对方的真实身份。
 
-> 当前版本：**v0.18.29** · [最新 Release](https://github.com/Lishengadsw/daisha-wahia/releases/latest) · [更新日志](CHANGELOG.md)
+> 当前版本：**v0.18.30** · [最新 Release](https://github.com/Lishengadsw/daisha-wahia/releases/latest) · [更新日志](CHANGELOG.md)
 > 平台：Android / arm64-v8a
 > 用途：内部团队使用，不上架应用商店
 
-**最近更新（v0.18.9 → v0.18.29）**：点击高亮贴合圆角（卡片 / 列表行 / 对话框选项 / emoji / 返回按钮）、设置页 Homeserver 行不换行、**高刷新率屏幕适配（60–165Hz，自动 + 手动）**、同 peer 多个重复会话去重与空房自动清理、群邀请只在邀请卡显示（不再重复进群列表）、timeline paginate 崩溃修复、底层代码审查重构（已读 `ChatReadState` / 可见性 `RoomVisibility`）、**人格立绘背景**（10 个人格立绘内置，按对话人格自动铺满）。详见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+**最近更新（v0.18.9 → v0.18.30）**：点击高亮贴合圆角（卡片 / 列表行 / 对话框选项 / emoji / 返回按钮）、设置页 Homeserver 行不换行、**高刷新率屏幕适配（60–165Hz，自动 + 手动）**、同 peer 多个重复会话去重与空房自动清理、群邀请只在邀请卡显示（不再重复进群列表）、timeline paginate 崩溃修复、底层代码审查重构（已读 `ChatReadState` / 可见性 `RoomVisibility`）、**人格立绘背景**（10 个人格立绘内置，按对话人格自动铺满）。详见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
 
 ---
 

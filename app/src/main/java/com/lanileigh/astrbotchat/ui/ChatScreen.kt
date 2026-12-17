@@ -11,6 +11,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,6 +97,8 @@ import org.matrix.android.sdk.api.session.room.timeline.TimelineSettings
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.border
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -746,8 +750,17 @@ private fun MessageBubble(
                 }
             }
             Spacer(Modifier.height(4.dp))
+            // 涟漪/按压阴影画在这个父 Box 上，必须和气泡同款圆角裁剪，
+            // 否则长按时长按高亮会露出方角（用户反馈"选择时阴影是直角的"）。
+            val pressShape = RoundedCornerShape(
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomStart = if (mine) 20.dp else 6.dp,
+                bottomEnd = if (mine) 6.dp else 20.dp,
+            )
             Box(
                 Modifier
+                    .clip(pressShape)
                     .onGloballyPositioned { coords ->
                         val p = coords.positionInWindow()
                         val q = Offset((p.x / 4).toInt() * 4f, (p.y / 4).toInt() * 4f)
@@ -948,22 +961,13 @@ private fun ImageBubble(session: Session, content: Map<String, Any?>?) {
                         usePlatformDefaultWidth = false,
                     )
                 ) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(Color(0xCC000000))
-                            .clickable { zoomed = false },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            shown,
-                            contentDescription = name,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { zoomed = false },
-                            contentScale = ContentScale.Fit
-                        )
-                    }
+                    // 双指缩放 + 拖动平移（放大后可移动看图）；单击关闭由 detectTapGestures
+                    // 承担，且只在未缩放时关闭，避免捏合结束时误触关闭。
+                    ZoomableImage(
+                        bitmap = shown,
+                        contentDescription = name,
+                        onDismiss = { zoomed = false },
+                    )
                 }
             }
         }
@@ -971,6 +975,77 @@ private fun ImageBubble(session: Session, content: Map<String, Any?>?) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
         else -> Text(if (failed) "[图片]" else "[图片] $name", color = InkSecondary)
+    }
+}
+
+/**
+ * 全屏看图层：支持双指捏合缩放、单指拖动、双击放大/复位。
+ * 遮罩点击关闭；已缩放时优先让手势处理，避免捏合松手误关。
+ */
+@Composable
+private fun ZoomableImage(
+    bitmap: ImageBitmap,
+    contentDescription: String,
+    onDismiss: () -> Unit,
+) {
+    var scale by remember { mutableStateOf(1f) }
+    var offsetX by remember { mutableStateOf(0f) }
+    var offsetY by remember { mutableStateOf(0f) }
+    val minScale = 1f
+    val maxScale = 5f
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xCC000000))
+            // 遮罩点击关闭：只有一种情况——图片没被放大时点空白区域
+            .pointerInput(Unit) {
+                detectTapGestures { if (scale <= minScale + 0.01f) onDismiss() }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            bitmap,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offsetX
+                    translationY = offsetY
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val next = (scale * zoom).coerceIn(minScale, maxScale)
+                        scale = next
+                        if (next <= minScale + 0.01f) {
+                            // 缩回原尺寸时归位，避免图片停在偏移处
+                            offsetX = 0f
+                            offsetY = 0f
+                        } else {
+                            offsetX += pan.x
+                            offsetY += pan.y
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            // 双击在放大/复位之间切换
+                            if (scale > minScale + 0.01f) {
+                                scale = minScale
+                                offsetX = 0f
+                                offsetY = 0f
+                            } else {
+                                scale = 2.5f
+                            }
+                        },
+                        onTap = { if (scale <= minScale + 0.01f) onDismiss() }
+                    )
+                }
+        )
     }
 }
 

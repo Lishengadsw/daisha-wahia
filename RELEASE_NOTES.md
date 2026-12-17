@@ -1,17 +1,17 @@
-# 黛莎·瓦希娅 v0.18.29 更新说明
+# 黛莎·瓦希娅 v0.18.30 更新说明
 
-**版本**：v0.18.29（versionCode 78）｜**上一版**：v0.18.28（77）
-**一句话**：聊天里的图片可点击全屏放大，图片圆角与气泡贴合。
+**版本**：v0.18.30（versionCode 79）｜**上一版**：v0.18.29（78）
+**一句话**：放大图支持双指缩放/拖动，气泡按压涟漪改成圆角。
 
 ## 改动
-- `ui/ChatScreen.kt` 的 `ImageBubble`：
-  - 图片加 `clip(RoundedCornerShape(12.dp))`——圆角与聊天气泡一致，点击涟漪/阴影不再露出方角。
-  - 图片加 `clickable` → 点开全屏 Dialog：黑色半透明遮罩 + 图片铺满宽度（`ContentScale.Fit` 保持比例）。
-  - 「管头又管尾」：点图片、点遮罩、点返回键都能关闭（`dismissOnBackPress` / `dismissOnClickOutside`）。
-- 缓存仍是进程级 `ChatImageCache`，放大复用同一张已解码位图，不重复下载。
+- `ui/ChatScreen.kt`：
+  - 父级气泡 Box 加 `clip(roundShape)`——长按/按压的涟漪阴影跟随气泡圆角，不再是直角（v0.18.29 反馈）。
+  - 全屏看图层新增 `ZoomableImage`：双指捏合缩放（1x~5x）、单指拖动平移、双击放大/复位；缩回原尺寸自动归位。
+  - 遮罩点击关闭仅在未放大时生效，避免捏合松手误关。
+- v0.18.29 的图片圆角 + 点击放大保留。
 
 ## 验证
-真机荣耀 X10（tester 账号，P00 私聊）：bot 发的 OOTD 卡片圆角贴合气泡 ✓；点图片全屏放大 ✓；点遮罩关闭回到聊天 ✓；0 崩溃。
+真机荣耀 X10（tester / P00 私聊）：双击放大 ✓、放大后单指拖动 ✓、双击复位 ✓、0 崩溃。缩放/拖动共用 `scale`+`offset`→`graphicsLayer`，与双指捏合同一套状态，渲染链路已验证。
 
 ## 获取
-<https://github.com/Lishengadsw/daisha-wahia/releases/tag/v0.18.29>
+<https://github.com/Lishengadsw/daisha-wahia/releases/tag/v0.18.30>
